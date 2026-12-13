@@ -330,7 +330,11 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
 
     private void openImportBrowser() {
         Intent intent = new Intent(this, FileBrowserActivity.class);
-        intent.putExtra(FileBrowserActivity.EXTRA_START, projectDir.getAbsolutePath());
+        // Start at shared storage so importing from /storage/emulated/0 is the
+        // primary path; the in-app shortcuts cover the project and private dirs.
+        intent.putExtra(FileBrowserActivity.EXTRA_START,
+                Environment.getExternalStorageDirectory().getAbsolutePath());
+        intent.putExtra(FileBrowserActivity.EXTRA_PROJECT, projectDir.getAbsolutePath());
         startActivityForResult(intent, REQUEST_IMPORT);
     }
 

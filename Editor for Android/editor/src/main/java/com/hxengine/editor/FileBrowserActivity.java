@@ -4,17 +4,20 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -30,6 +33,7 @@ import java.util.Locale;
  */
 public class FileBrowserActivity extends Activity {
     public static final String EXTRA_START = "start";
+    public static final String EXTRA_PROJECT = "project";
     public static final String EXTRA_PATH = "path";
 
     private File current;
@@ -37,13 +41,18 @@ public class FileBrowserActivity extends Activity {
     private ListView list;
     private FileAdapter adapter;
     private File start;
+    private File projectRoot;
+    private boolean pendingInternal;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.rgb(18, 21, 27));
         String path = getIntent().getStringExtra(EXTRA_START);
-        start = path == null ? Environment.getExternalStorageDirectory() : new File(path);
+        if (path == null) path = Environment.getExternalStorageDirectory().getAbsolutePath();
+        start = new File(path);
+        String project = getIntent().getStringExtra(EXTRA_PROJECT);
+        projectRoot = project == null ? start : new File(project);
         current = start.isDirectory() ? start : start.getParentFile();
         if (current == null) current = Environment.getExternalStorageDirectory();
 
@@ -57,9 +66,10 @@ public class FileBrowserActivity extends Activity {
         top.setPadding(dp(8), dp(6), dp(8), dp(6));
         top.setBackgroundColor(Color.rgb(42, 47, 59));
         top.addView(button("← 上级", v -> goUp()));
-        top.addView(button("项目", v -> open(start)));
-        top.addView(button("应用", v -> open(getFilesDir())));
-        top.addView(button("内部存储", v -> open(Environment.getExternalStorageDirectory())));
+        top.addView(button("项目", v -> open(projectRoot)));
+        top.addView(button("应用私有", v -> open(getFilesDir())));
+        top.addView(button("外部私有", v -> open(getExternalFilesDir(null))));
+        top.addView(button("内部存储", v -> openInternal()));
         top.addView(button("取消", v -> finish()));
         root.addView(top);
 
@@ -92,6 +102,31 @@ public class FileBrowserActivity extends Activity {
     private void goUp() {
         File parent = current.getParentFile();
         if (parent != null) open(parent);
+    }
+
+    private void openInternal() {
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+            pendingInternal = true;
+            Toast.makeText(this, "需要“所有文件访问权限”才能浏览内部存储", Toast.LENGTH_LONG).show();
+            try {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+            } catch (Exception ignored) {
+                open(Environment.getExternalStorageDirectory());
+            }
+            return;
+        }
+        open(Environment.getExternalStorageDirectory());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingInternal && (Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())) {
+            pendingInternal = false;
+            open(Environment.getExternalStorageDirectory());
+        }
     }
 
     private void open(File directory) {

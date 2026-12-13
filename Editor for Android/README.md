@@ -79,10 +79,12 @@ Android 触屏版 HXEngine 编辑器，包含：
 点击顶部 **导入**：
 
 - 打开深色 GUI 文件管理器，而不是系统文档选择器。
-- 可浏览：
-  - 当前项目目录
-  - 编辑器应用私有目录
-  - `/storage/emulated/0` 内部存储
+- 默认从 `/storage/emulated/0` 内部存储开始。
+- 可切换：
+  - **项目**：当前项目目录
+  - **应用私有**：`/data/data/com.hxengine.editor/files/`
+  - **外部私有**：`/storage/emulated/0/Android/data/com.hxengine.editor/files/`
+  - **内部存储**：`/storage/emulated/0`（需要“所有文件访问权限”，首次点击会自动打开授权页）
 - 目录可进入、上级可返回；文件显示大小。
 - 点击文件后复制到：
 
