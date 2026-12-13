@@ -928,6 +928,16 @@ JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetFrameAnim
     SaveProject();
 }
 
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetSceneName(JNIEnv* env, jobject,
+                                                                                    jstring name) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return;
+    scene->Name = FromJava(env, name);
+    SaveProject();
+}
+
 JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetEntityLayer(
         JNIEnv*, jobject, jint index, jint layer) {
     if (!g_editor || !g_editor->Ready) return;

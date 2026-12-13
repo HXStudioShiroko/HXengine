@@ -36,8 +36,10 @@ import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Android editor shell laid out like the desktop HXEditor:
@@ -156,6 +158,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         sceneLabel.setPadding(dp(8), 0, dp(4), 0);
         sceneRow.addView(sceneLabel, new LinearLayout.LayoutParams(0, dp(32), 1f));
         sceneRow.addView(smallButton("+", v -> newScene()));
+        sceneRow.addView(smallButton("✎", v -> renameScene()));
         sceneRow.addView(smallButton("⇄", v -> switchScene()));
         sceneRow.addView(smallButton("×", v -> deleteScene()));
         panel.addView(sceneRow);
@@ -197,6 +200,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             ProjectStore.syncBack(this, projectDir);
             log("场景已保存");
         }));
+        bar.addView(smallButton("项目", v -> showProjectSettings()));
         bar.addView(smallButton("构建 APK", v -> buildApk()));
         bar.addView(smallButton("组件", v -> showToolchainDialog()));
         bar.addView(smallButton("导入", v -> openImportBrowser()));
@@ -541,6 +545,65 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                     int index = surface.newScene(field.getText().toString().trim());
                     log("新建场景 #" + index);
                     refreshInfo();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void renameScene() {
+        if (surface == null) return;
+        final EditText field = numberField(sceneNames.isEmpty() ? "场景" : sceneNames.get(Math.max(0, Math.min(sceneIndex, sceneNames.size() - 1))));
+        field.setInputType(InputType.TYPE_CLASS_TEXT);
+        new AlertDialog.Builder(this)
+                .setTitle("重命名当前场景")
+                .setView(field)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    surface.setSceneName(field.getText().toString().trim());
+                    log("场景已重命名");
+                    refreshInfo();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void showProjectSettings() {
+        File projectFile = new File(projectDir, "main.hxproj");
+        Map<String, String> values = new LinkedHashMap<>();
+        try {
+            for (String line : java.nio.file.Files.readAllLines(projectFile.toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+                int equals = line.indexOf('=');
+                if (equals > 0) values.put(line.substring(0, equals), line.substring(equals + 1));
+            }
+        } catch (Exception ignored) {
+        }
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(18), dp(6), dp(18), 0);
+        EditText name = textField(values.getOrDefault("Name", "HXEngine Project"));
+        EditText packageName = textField(values.getOrDefault("AndroidPackage", "com.hxengine.runtime"));
+        EditText appName = textField(values.getOrDefault("AndroidAppName", values.getOrDefault("Name", "HXEngine")));
+        layout.addView(tinyLabel("项目名称")); layout.addView(name);
+        layout.addView(tinyLabel("Android 包名")); layout.addView(packageName);
+        layout.addView(tinyLabel("Android 应用名")); layout.addView(appName);
+        new AlertDialog.Builder(this)
+                .setTitle("项目设置")
+                .setView(layout)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    values.put("Name", name.getText().toString().trim());
+                    values.put("AndroidPackage", packageName.getText().toString().trim());
+                    values.put("AndroidAppName", appName.getText().toString().trim());
+                    StringBuilder out = new StringBuilder("# HXEngine project\n");
+                    for (Map.Entry<String, String> entry : values.entrySet()) {
+                        out.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+                    }
+                    try {
+                        java.nio.file.Files.write(projectFile.toPath(),
+                                out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        ProjectStore.syncBack(this, projectDir);
+                        log("项目设置已保存（包名/应用名需重新生成模板 APK 才能反映到 Manifest）");
+                    } catch (Exception error) {
+                        log("项目设置保存失败：" + error);
+                    }
                 })
                 .setNegativeButton("取消", null)
                 .show();
@@ -1247,6 +1310,12 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         field.setTextSize(11);
         field.setBackgroundColor(Color.rgb(42, 47, 59));
         field.setPadding(dp(4), 0, dp(4), 0);
+        return field;
+    }
+
+    private EditText textField(String value) {
+        EditText field = numberField(value);
+        field.setInputType(InputType.TYPE_CLASS_TEXT);
         return field;
     }
 
