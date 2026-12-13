@@ -59,6 +59,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     private EditorSurface surface;
     private LinearLayout hierarchyList;
     private LinearLayout inspectorBody;
+    private LinearLayout assetList;
     private TextView consoleText;
     private TextView statusText;
     private TextView selectionText;
@@ -118,6 +119,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 dp(300), ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         installGestures();
+        refreshAssets();
 
         surface.postDelayed(new Runnable() {
             @Override public void run() {
@@ -265,12 +267,19 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         physicsBox.setTextColor(TEXT);
         physicsBox.setTextSize(10);
         inspectorBody.addView(physicsBox);
+        inspectorBody.addView(smallButton("对象颜色…", v -> chooseColor()));
         Button apply = smallButton("应用变换 / 属性", v -> applyTransform());
         inspectorBody.addView(apply);
 
         inspectorBody.addView(section("地形"));
         Button terrain = smallButton("添加地形…", v -> showTerrainDialog());
         inspectorBody.addView(terrain);
+
+        inspectorBody.addView(section("资产"));
+        inspectorBody.addView(smallButton("刷新项目资产", v -> refreshAssets()));
+        assetList = new LinearLayout(this);
+        assetList.setOrientation(LinearLayout.VERTICAL);
+        inspectorBody.addView(assetList);
 
         inspectorBody.addView(section("场景"));
         scene2DBox = new CheckBox(this);
@@ -420,6 +429,30 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         refreshInfo();
     }
 
+    private void chooseColor() {
+        if (surface == null || selected < 0) {
+            toast("请先选中对象");
+            return;
+        }
+        final String[] names = {"橙色", "灰色", "红色", "绿色", "蓝色", "白色", "黑色"};
+        final float[][] colors = {
+                {0.85f, 0.50f, 0.20f, 1f}, {0.55f, 0.58f, 0.64f, 1f},
+                {0.82f, 0.20f, 0.18f, 1f}, {0.20f, 0.65f, 0.32f, 1f},
+                {0.18f, 0.45f, 0.85f, 1f}, {0.92f, 0.92f, 0.92f, 1f},
+                {0.05f, 0.05f, 0.06f, 1f}
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("对象颜色")
+                .setItems(names, (dialog, which) -> {
+                    float[] c = colors[which];
+                    surface.setColor(selected, c[0], c[1], c[2], c[3]);
+                    log("应用颜色：" + names[which]);
+                    refreshInfo();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void newScene() {
         if (surface == null) return;
         final EditText field = numberField("新场景");
@@ -500,6 +533,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 }
             }
             Toast.makeText(this, "已导入到项目 Assets/Imported", Toast.LENGTH_LONG).show();
+            refreshAssets();
             refreshInfo();
         } catch (Exception error) {
             log("导入失败：" + error);
@@ -514,6 +548,63 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             int read;
             while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
         }
+    }
+
+    private void refreshAssets() {
+        if (assetList == null || projectDir == null) return;
+        assetList.removeAllViews();
+        File assets = new File(projectDir, "Assets");
+        List<File> files = new ArrayList<>();
+        collectAssets(assets, files);
+        java.util.Collections.sort(files, (a, b) ->
+                a.getName().compareToIgnoreCase(b.getName()));
+        if (files.isEmpty()) {
+            TextView empty = tinyLabel("暂无资产；使用顶部“导入”添加");
+            assetList.addView(empty);
+            return;
+        }
+        int limit = Math.min(files.size(), 80);
+        for (int i = 0; i < limit; ++i) {
+            File file = files.get(i);
+            String relative = projectDir.toURI().relativize(file.toURI()).getPath();
+            TextView row = new TextView(this);
+            row.setText(file.getName());
+            row.setTextColor(TEXT);
+            row.setTextSize(10);
+            row.setPadding(dp(6), dp(6), dp(6), dp(6));
+            row.setBackgroundColor(Color.rgb(37, 42, 52));
+            row.setOnClickListener(v -> applyAsset(file, relative));
+            assetList.addView(row);
+        }
+    }
+
+    private void collectAssets(File current, List<File> out) {
+        File[] children = current.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isDirectory()) collectAssets(child, out);
+            else out.add(child);
+        }
+    }
+
+    private void applyAsset(File file, String relative) {
+        if (surface == null || selected < 0) {
+            toast("请先在层级或视口选中一个对象");
+            return;
+        }
+        String name = file.getName().toLowerCase(Locale.US);
+        if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
+                || name.endsWith(".bmp") || name.endsWith(".tga")) {
+            surface.setTexture(selected, relative);
+            log("应用贴图：" + relative);
+        } else if (name.endsWith(".obj") || name.endsWith(".hxskel")) {
+            surface.setModel(selected, relative);
+            log("应用模型：" + relative);
+        } else {
+            toast("当前对象只能应用图片/OBJ/HXSKEL 资产");
+            return;
+        }
+        refreshInfo();
     }
 
     private void showHelp() {
