@@ -148,6 +148,17 @@ public:
     float CameraMoveSpeed = 4.0f;
     float CameraLookSensitivity = 0.12f;
     float AutoAdvanceSeconds = 0.0f;
+    // Spectator = free fly (existing behavior). Physics = gravity, ground
+    // collision, static collider blocking and jump.
+    bool CameraPhysics = false;
+    float CameraGravity = -9.81f;
+    float CameraJumpSpeed = 5.5f;
+    float CameraHeight = 1.7f;
+    float CameraRadius = 0.35f;
+    // Scene-level custom fragment shader, precompiled to SPIR-V by the editor.
+    std::string CustomShaderSpv;
+    std::string CustomShaderSource;
+    uint64_t CustomShaderRevision = 1;
 
     // Scene-level gravity; per-entity UseGravity can opt out.
     bool PhysicsEnabled = true;

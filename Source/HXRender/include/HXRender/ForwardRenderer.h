@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace hx {
@@ -60,6 +61,8 @@ private:
     };
     SkeletalRuntime* GetSkeletal(const std::string& assetPath);
     bool BuildTerrainMesh(VulkanContext& context, const Entity& entity, TerrainRuntime& runtime);
+    VkPipeline GetCustomPipeline(const Scene& scene);
+    void DestroyCustomPipelines();
     void DestroyAssetCaches();
 
     VulkanContext* m_context = nullptr;
@@ -83,6 +86,8 @@ private:
     std::unordered_map<std::string, std::unique_ptr<Mesh>> m_meshes;
     std::unordered_map<std::string, std::unique_ptr<SkeletalRuntime>> m_skeletals;
     std::unordered_map<const Entity*, std::unique_ptr<TerrainRuntime>> m_terrains;
+    std::unordered_map<std::string, VkPipeline> m_customPipelines;
+    std::unordered_set<std::string> m_failedCustomShaders;
     std::unordered_map<std::string, std::unique_ptr<SpineInstance>> m_spineInstances;
     SpineRenderer m_spineRenderer;
     std::string m_assetRoot;

@@ -65,6 +65,24 @@ void Log::Init(const std::string& filePath, bool console) {
     }
 }
 
+void Log::EnableConsole(const std::wstring& title) {
+#if HX_PLATFORM_WINDOWS
+    if (!GetConsoleWindow()) {
+        AllocConsole();
+    }
+    SetConsoleTitleW(title.c_str());
+    SetConsoleOutputCP(CP_UTF8);
+    FILE* stream = nullptr;
+    freopen_s(&stream, "CONOUT$", "w", stdout);
+    freopen_s(&stream, "CONOUT$", "w", stderr);
+    g_console = true;
+    std::fputs("HXEngine 实时日志控制台\n", stdout);
+    std::fflush(stdout);
+#else
+    (void)title;
+#endif
+}
+
 void Log::Shutdown() {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_file.is_open()) {

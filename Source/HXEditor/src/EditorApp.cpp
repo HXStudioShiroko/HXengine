@@ -5,6 +5,7 @@
 #include "HXCore/Log.h"
 #include "HXCore/Platform.h"
 #include "HXCore/Process.h"
+#include "HXCore/Process.h"
 #include "HXRHI/Screenshot.h"
 #include "HXRender/RenderUtils.h"
 
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -525,6 +527,7 @@ void EditorApp::DrawMenuBar() {
         }
         if (ImGui::MenuItem("过场动画编辑器")) m_showCutsceneEditor = true;
         if (ImGui::MenuItem("属性动画编辑器")) m_showAnimationEditor = true;
+        if (ImGui::MenuItem("GLSL 着色器编辑器")) m_showShaderEditor = true;
         ImGui::EndMenu();
     }
 
@@ -678,6 +681,18 @@ void EditorApp::DrawScenes() {
     }
 
     if (ImGui::Checkbox("摄像机自由移动", &scene.CameraControlled)) m_sceneDirty = true;
+    int cameraMode = scene.CameraPhysics ? 1 : 0;
+    if (ImGui::Combo("摄像机模式", &cameraMode, "旁观视角（自由飞行）\0受重力/碰撞（跳跃）\0")) {
+        scene.CameraPhysics = cameraMode == 1;
+        m_sceneDirty = true;
+    }
+    if (scene.CameraPhysics) {
+        if (ImGui::DragFloat("摄像机重力", &scene.CameraGravity, 0.05f, -50.0f, 50.0f)) m_sceneDirty = true;
+        if (ImGui::DragFloat("跳跃速度", &scene.CameraJumpSpeed, 0.05f, 0.0f, 30.0f)) m_sceneDirty = true;
+        if (ImGui::DragFloat("摄像机身高", &scene.CameraHeight, 0.01f, 0.3f, 5.0f)) m_sceneDirty = true;
+        if (ImGui::DragFloat("摄像机半径", &scene.CameraRadius, 0.01f, 0.05f, 2.0f)) m_sceneDirty = true;
+        ImGui::TextDisabled("空格跳跃；只与启用了碰撞箱的静态对象碰撞");
+    }
     if (ImGui::DragFloat("移动速度", &scene.CameraMoveSpeed, 0.05f, 0.1f, 50.0f)) m_sceneDirty = true;
     if (ImGui::DragFloat("视角灵敏度", &scene.CameraLookSensitivity, 0.005f, 0.01f, 1.0f)) m_sceneDirty = true;
     if (ImGui::DragFloat("自动切换（秒）", &scene.AutoAdvanceSeconds, 0.1f, 0.0f, 600.0f)) {
@@ -1046,6 +1061,142 @@ void EditorApp::DrawAnimationEditor() {
         ImGui::TreePop();
     }
     ImGui::TextDisabled("触发方式、等待/打断在检查器的“动画触发”中设置。");
+    ImGui::End();
+}
+
+namespace {
+const char* kDefaultSceneFragmentShader = R"(#version 450
+
+layout(set = 0, binding = 0) uniform FrameUniforms {
+    mat4 viewProjection;
+    vec4 lightDirection;
+    vec4 cameraPosition;
+} frame;
+
+layout(set = 1, binding = 0) uniform sampler2D albedo;
+
+layout(location = 0) in vec3 vNormal;
+layout(location = 1) in vec3 vWorldPosition;
+layout(location = 2) in vec4 vColor;
+layout(location = 3) in vec2 vUV;
+layout(location = 0) out vec4 outColor;
+
+void main() {
+    vec3 normal = normalize(vNormal);
+    vec3 light = normalize(-frame.lightDirection.xyz);
+    float direct = max(dot(normal, light), 0.0);
+    vec4 texel = texture(albedo, vUV);
+    vec3 base = vColor.rgb * texel.rgb;
+    vec3 color = base * (0.24 + 0.76 * direct);
+    vec3 viewDirection = normalize(frame.cameraPosition.xyz - vWorldPosition);
+    color += pow(1.0 - max(dot(normal, viewDirection), 0.0), 3.0) * 0.10 * base;
+    outColor = vec4(color, vColor.a * texel.a);
+}
+)";
+}
+
+bool EditorApp::CompileSceneShader(std::string& error) {
+    if (!m_project.IsLoaded()) {
+        error = "请先打开项目";
+        return false;
+    }
+    if (m_shaderSourceBuffer.empty()) {
+        error = "着色器源码为空";
+        return false;
+    }
+    Scene& scene = m_context.Scenes.Current();
+    const std::string shaderDir = m_project.Resolve("Assets/Shaders");
+    const std::string baseName = "scene_" + std::to_string(m_context.Scenes.ActiveIndex);
+    const std::string sourcePath = FileSystem::Join(shaderDir, baseName + ".frag");
+    const std::string spvPath = FileSystem::Join(shaderDir, baseName + ".spv");
+    std::string sourceText = m_shaderSourceBuffer.data();
+    if (sourceText.size() >= 3 && static_cast<unsigned char>(sourceText[0]) == 0xEF &&
+        static_cast<unsigned char>(sourceText[1]) == 0xBB && static_cast<unsigned char>(sourceText[2]) == 0xBF) {
+        sourceText.erase(0, 3);
+    }
+    if (!FileSystem::WriteText(sourcePath, sourceText)) {
+        error = "无法写入着色器源码：" + sourcePath;
+        return false;
+    }
+    std::string glslc = FileSystem::Join(m_toolchain.VulkanSdk, "Bin/glslc.exe");
+    if (!FileSystem::Exists(glslc)) {
+        const char* sdk = std::getenv("VULKAN_SDK");
+        if (sdk) glslc = FileSystem::Join(sdk, "Bin/glslc.exe");
+    }
+    if (!FileSystem::Exists(glslc)) {
+        error = "未找到 glslc.exe，请设置工具链 Vulkan SDK";
+        return false;
+    }
+    const std::string command = QuoteArgument(glslc) + " -fshader-stage=frag -o " + QuoteArgument(spvPath) +
+                                " " + QuoteArgument(sourcePath);
+    uint32_t exitCode = 0;
+    std::string output;
+    if (!RunProcess(command, exitCode, &output) || exitCode != 0) {
+        error = "glslc 编译失败：\n" + output;
+        return false;
+    }
+    scene.CustomShaderSource = m_project.Relative(sourcePath);
+    scene.CustomShaderSpv = m_project.Relative(spvPath);
+    ++scene.CustomShaderRevision;
+    m_sceneDirty = true;
+    m_shaderMessage = "GLSL 编译成功，已应用到当前场景：\n" + scene.CustomShaderSpv;
+    HX_LOG_INFO("[着色器] 预编译成功：%s", spvPath.c_str());
+    return true;
+}
+
+void EditorApp::DrawShaderEditor() {
+    if (!m_showShaderEditor) return;
+    if (!ImGui::Begin("GLSL 着色器编辑器", &m_showShaderEditor)) {
+        ImGui::End();
+        return;
+    }
+    if (m_shaderSourceBuffer.empty()) {
+        m_shaderSourceBuffer.assign(kDefaultSceneFragmentShader,
+                                    kDefaultSceneFragmentShader + std::strlen(kDefaultSceneFragmentShader));
+        m_shaderSourceBuffer.push_back('\0');
+    }
+    Scene& scene = m_context.Scenes.Current();
+    ImGui::Text("场景：%s", scene.Name.c_str());
+    ImGui::TextDisabled("内置 Shader 已在 CMake 构建时预编译为 SPIR-V；这里保存 .frag 后用 glslc 预编译为 .spv，运行时只读取 SPV。");
+    if (!scene.CustomShaderSpv.empty()) {
+        ImGui::TextDisabled("当前场景：%s", scene.CustomShaderSpv.c_str());
+    }
+    if (ImGui::Button("导入 .frag/.glsl")) {
+        const std::string path = OpenFileDialog(reinterpret_cast<HWND>(m_window->NativeHandle()),
+                                                L"GLSL 片元着色器 (*.frag;*.glsl)\0*.frag;*.glsl\0所有文件\0*.*\0");
+        if (!path.empty()) {
+            const std::string text = FileSystem::ReadText(path);
+            if (!text.empty()) {
+                m_shaderSourceBuffer.assign(text.begin(), text.end());
+                m_shaderSourceBuffer.push_back('\0');
+                m_shaderMessage = "已导入：" + path;
+            }
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("恢复模板")) {
+        m_shaderSourceBuffer.assign(kDefaultSceneFragmentShader,
+                                    kDefaultSceneFragmentShader + std::strlen(kDefaultSceneFragmentShader));
+        m_shaderSourceBuffer.push_back('\0');
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("编译并应用到当前场景")) {
+        std::string error;
+        if (!CompileSceneShader(error)) m_shaderMessage = error;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("清除当前场景着色器")) {
+        scene.CustomShaderSpv.clear();
+        scene.CustomShaderSource.clear();
+        ++scene.CustomShaderRevision;
+        m_sceneDirty = true;
+        m_shaderMessage = "已恢复内置着色器";
+    }
+    ImGui::InputTextMultiline("##glsl_source", m_shaderSourceBuffer.data(), m_shaderSourceBuffer.size(),
+                              ImVec2(-1.0f, 440.0f));
+    if (!m_shaderMessage.empty()) ImGui::TextWrapped("%s", m_shaderMessage.c_str());
+    ImGui::TextDisabled("接口：set 0 FrameUniforms；set 1 sampler2D albedo；"
+                        "输入 vNormal/vWorldPosition/vColor/vUV；输出 outColor。");
     ImGui::End();
 }
 
@@ -2254,7 +2405,7 @@ void EditorApp::CreateProject(const std::string& root, const std::string& name) 
 void EditorApp::ImportAsset(int type) {
     HWND owner = reinterpret_cast<HWND>(m_window->NativeHandle());
     const wchar_t* filter = L"图片 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tga)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tga\0所有文件\0*.*\0";
-    if (type == 1) filter = L"模型 (*.obj;*.fbx;*.gltf;*.glb;*.dae)\0*.obj;*.fbx;*.gltf;*.glb;*.dae\0所有文件\0*.*\0";
+    if (type == 1) filter = L"模型 (*.obj;*.fbx;*.gltf;*.glb;*.dae;*.pmx;*.pmd)\0*.obj;*.fbx;*.gltf;*.glb;*.dae;*.pmx;*.pmd\0所有文件\0*.*\0";
     if (type == 2) filter = L"视频 (*.mp4;*.mov;*.avi;*.mkv;*.webm)\0*.mp4;*.mov;*.avi;*.mkv;*.webm\0所有文件\0*.*\0";
     if (type == 3) filter = L"2D 动画 (*.json;*.skel;*.moc3;*.atlas)\0*.json;*.skel;*.moc3;*.atlas\0所有文件\0*.*\0";
     const std::string source = OpenFileDialog(owner, filter);
@@ -2930,7 +3081,8 @@ bool EditorApp::RunPackagingCommand(const std::string& command, const std::strin
     PackagingLog("步骤：" + description);
     PackagingLog("命令：" + command);
     std::string output;
-    const bool started = hx::RunProcess(command, exitCode, &output);
+    const bool started = hx::RunProcess(command, exitCode, &output, {},
+                                        [this](const std::string& line) { PackagingLog("[工具] " + line); });
     PackagingLog("启动：" + std::string(started ? "是" : "否") + "，退出码：" + std::to_string(exitCode));
     if (output.empty() && !transcriptPath.empty()) {
         output = FileSystem::ReadText(transcriptPath);
@@ -3234,6 +3386,7 @@ void EditorApp::Frame() {
     DrawTouchSettings();
     DrawProjectSettings();
     DrawProjectPicker();
+    DrawShaderEditor();
     DrawToolchainModal();
     DrawBuildDialog();
 

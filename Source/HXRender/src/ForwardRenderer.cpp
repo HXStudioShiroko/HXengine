@@ -354,9 +354,46 @@ bool ForwardRenderer::BuildTerrainMesh(VulkanContext& context, const Entity& ent
     return true;
 }
 
+VkPipeline ForwardRenderer::GetCustomPipeline(const Scene& scene) {
+    if (scene.CustomShaderSpv.empty() || !m_context) return m_meshPipeline;
+    const std::string key = scene.CustomShaderSpv + "#" + std::to_string(scene.CustomShaderRevision);
+    if (const auto found = m_customPipelines.find(key); found != m_customPipelines.end()) return found->second;
+    if (m_failedCustomShaders.count(key)) return m_meshPipeline;
+
+    const std::string path = FileSystem::Join(m_assetRoot, scene.CustomShaderSpv);
+    const std::vector<uint8_t> data = FileSystem::ReadBinary(path);
+    if (data.size() < 4 || data.size() % 4 != 0) {
+        HX_LOG_WARN("自定义片元着色器无效：%s", path.c_str());
+        m_failedCustomShaders.insert(key);
+        return m_meshPipeline;
+    }
+    std::vector<uint32_t> words(data.size() / 4);
+    std::memcpy(words.data(), data.data(), data.size());
+    VkPipeline pipeline = BuildPipeline(*m_context, shaders::kMeshVert, shaders::kMeshVertSize, words.data(),
+                                        static_cast<uint32_t>(words.size()), false);
+    if (pipeline == VK_NULL_HANDLE) {
+        HX_LOG_WARN("自定义片元着色器管线创建失败：%s", path.c_str());
+        m_failedCustomShaders.insert(key);
+        return m_meshPipeline;
+    }
+    HX_LOG_INFO("已应用场景自定义 GLSL 片元着色器：%s", path.c_str());
+    m_customPipelines[key] = pipeline;
+    return pipeline;
+}
+
+void ForwardRenderer::DestroyCustomPipelines() {
+    if (!m_context) return;
+    for (auto& entry : m_customPipelines) {
+        if (entry.second) vkDestroyPipeline(m_context->Device, entry.second, nullptr);
+    }
+    m_customPipelines.clear();
+    m_failedCustomShaders.clear();
+}
+
 void ForwardRenderer::DestroyAssetCaches() {
     if (!m_context) return;
     m_terrains.clear();
+    DestroyCustomPipelines();
     m_spineInstances.clear();
     m_skeletals.clear();
     m_meshes.clear();
@@ -556,7 +593,7 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
 
     m_lastDrawCalls = 0;
     const VkDeviceSize offset = 0;
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshPipeline);
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, GetCustomPipeline(scene));
 
     std::vector<const Entity*> drawOrder;
     drawOrder.reserve(scene.Entities.size());

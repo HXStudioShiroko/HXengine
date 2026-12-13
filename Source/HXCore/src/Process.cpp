@@ -90,24 +90,24 @@ std::string QuoteArgument(const std::string& argument) {
 }
 
 bool RunProcess(const std::string& commandLine, uint32_t& exitCode, std::string* output,
-                const std::string& workingDirectory) {
+                const std::string& workingDirectory, const ProcessOutputCallback& onOutput) {
     exitCode = 1;
 #if HX_PLATFORM_WINDOWS
-    const std::string logPath = FileSystem::Join(FileSystem::ExecutableDir(), "process.log");
     SECURITY_ATTRIBUTES security{};
     security.nLength = sizeof(security);
     security.bInheritHandle = TRUE;
 
-    HANDLE logHandle = CreateFileW(Utf8ToWide(logPath).c_str(), GENERIC_WRITE, FILE_SHARE_READ, &security,
-                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (logHandle == INVALID_HANDLE_VALUE) return false;
+    HANDLE readPipe = INVALID_HANDLE_VALUE;
+    HANDLE writePipe = INVALID_HANDLE_VALUE;
+    if (!CreatePipe(&readPipe, &writePipe, &security, 0)) return false;
+    SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     startup.wShowWindow = SW_HIDE;
-    startup.hStdOutput = logHandle;
-    startup.hStdError = logHandle;
+    startup.hStdOutput = writePipe;
+    startup.hStdError = writePipe;
     startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 
     PROCESS_INFORMATION process{};
@@ -115,8 +115,36 @@ bool RunProcess(const std::string& commandLine, uint32_t& exitCode, std::string*
     const std::wstring cwd = Utf8ToWide(workingDirectory);
     const BOOL created = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
                                         nullptr, cwd.empty() ? nullptr : cwd.c_str(), &startup, &process);
-    CloseHandle(logHandle);
-    if (!created) return false;
+    CloseHandle(writePipe);
+    if (!created) {
+        CloseHandle(readPipe);
+        return false;
+    }
+
+    std::string collected;
+    std::string pending;
+    char buffer[8192];
+    DWORD bytesRead = 0;
+    while (ReadFile(readPipe, buffer, sizeof(buffer) - 1, &bytesRead, nullptr) && bytesRead > 0) {
+        buffer[bytesRead] = '\0';
+        pending.append(buffer, bytesRead);
+        size_t newline = 0;
+        while ((newline = pending.find('\n')) != std::string::npos) {
+            std::string line = pending.substr(0, newline);
+            pending.erase(0, newline + 1);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!IsValidUtf8(line)) line = AnsiToUtf8(line);
+            collected += line;
+            collected.push_back('\n');
+            if (onOutput && !line.empty()) onOutput(line);
+        }
+    }
+    if (!pending.empty()) {
+        if (!IsValidUtf8(pending)) pending = AnsiToUtf8(pending);
+        collected += pending;
+        if (onOutput) onOutput(pending);
+    }
+    CloseHandle(readPipe);
 
     WaitForSingleObject(process.hProcess, INFINITE);
     DWORD code = 1;
@@ -124,17 +152,13 @@ bool RunProcess(const std::string& commandLine, uint32_t& exitCode, std::string*
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     exitCode = static_cast<uint32_t>(code);
-
-    if (output) {
-        *output = FileSystem::ReadText(logPath);
-        if (!IsValidUtf8(*output)) *output = AnsiToUtf8(*output);
-    }
-    DeleteFileW(Utf8ToWide(logPath).c_str());
+    if (output) *output = collected;
     return true;
 #else
     (void)commandLine;
     (void)output;
     (void)workingDirectory;
+    (void)onOutput;
     return false;
 #endif
 }

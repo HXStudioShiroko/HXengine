@@ -53,6 +53,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, PWSTR /*comm
 
     const std::string executableDir = hx::Platform::ExecutableDir();
     hx::Log::Init(hx::FileSystem::Join(executableDir, "HXEditor.log"), false);
+    hx::Log::EnableConsole(L"HXEngine 编辑器实时日志 - 打包/Gradle/编译");
 
     hx::EngineConfig config = hx::EngineConfig::Load(hx::FileSystem::Join(executableDir, "Config/HXEngine.ini"));
 

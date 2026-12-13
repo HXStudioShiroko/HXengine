@@ -12,7 +12,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 10;
+constexpr uint32_t kSceneVersion = 12;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -330,7 +330,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 10)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 12)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -368,6 +368,19 @@ bool SceneManager::LoadFromFile(const std::string& path) {
             if (!reader.Read(is2D)) return false;
             if (!reader.Read(scene.OrthoHeight)) return false;
             scene.Is2D = is2D != 0;
+        }
+        if (version >= 11) {
+            int32_t cameraPhysics = 0;
+            if (!reader.Read(cameraPhysics)) return false;
+            if (!reader.Read(scene.CameraGravity)) return false;
+            if (!reader.Read(scene.CameraJumpSpeed)) return false;
+            if (!reader.Read(scene.CameraHeight)) return false;
+            if (!reader.Read(scene.CameraRadius)) return false;
+            scene.CameraPhysics = cameraPhysics != 0;
+        }
+        if (version >= 12) {
+            if (!reader.ReadString(scene.CustomShaderSpv)) return false;
+            if (!reader.ReadString(scene.CustomShaderSource)) return false;
         }
 
         if (version >= 3) {
@@ -544,6 +557,13 @@ bool SceneManager::SaveToFile(const std::string& path) const {
         WriteVec3(data, scene.Gravity);
         WriteValue(data, static_cast<int32_t>(scene.Is2D ? 1 : 0));
         WriteValue(data, scene.OrthoHeight);
+        WriteValue(data, static_cast<int32_t>(scene.CameraPhysics ? 1 : 0));
+        WriteValue(data, scene.CameraGravity);
+        WriteValue(data, scene.CameraJumpSpeed);
+        WriteValue(data, scene.CameraHeight);
+        WriteValue(data, scene.CameraRadius);
+        WriteString(data, scene.CustomShaderSpv);
+        WriteString(data, scene.CustomShaderSource);
         WriteValue(data, static_cast<uint32_t>(scene.Cutscenes.size()));
         for (const Cutscene& cutscene : scene.Cutscenes) WriteCutscene(data, cutscene);
         WriteString(data, scene.OpenCutscene);

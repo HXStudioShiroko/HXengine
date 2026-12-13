@@ -182,8 +182,9 @@ ImportResult AssetImporter::ImportModel(Project& project, AssetDatabase& assets,
                                         const Toolchain& toolchain, const ModelImportOptions& options) {
     if (!project.IsLoaded()) return Failure("请先打开项目");
     const std::string extension = Extension(source);
-    if (extension != ".obj" && extension != ".fbx" && extension != ".gltf" && extension != ".glb" && extension != ".dae") {
-        return Failure("模型导入支持 OBJ / FBX / glTF / GLB / DAE");
+    if (extension != ".obj" && extension != ".fbx" && extension != ".gltf" && extension != ".glb" &&
+        extension != ".dae" && extension != ".pmx" && extension != ".pmd") {
+        return Failure("模型导入支持 OBJ / FBX / glTF / GLB / DAE / PMX / PMD");
     }
     const std::string models = project.Resolve("Assets/Models");
     if (!EnsureDirectory(models)) return Failure("无法创建 Assets/Models");

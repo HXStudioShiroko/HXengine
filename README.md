@@ -75,7 +75,7 @@
 
 - 图片：PNG/JPG/JPEG/BMP/GIF/WebP/TGA；编辑器用 ffmpeg 转 BMP。
 - 视频：MP4/MOV/AVI/MKV/WebM；ffmpeg 转 H.264 并抽帧。
-- 模型：OBJ 直接导入；FBX/glTF/GLB/DAE 通过 Assimp 在导入期烘焙为 `.hxskel`，运行时不依赖 Assimp。
+- 模型：OBJ 直接导入；FBX/glTF/GLB/DAE/PMX/PMD 通过 Assimp 在导入期烘焙为 `.hxskel`，运行时不依赖 Assimp。
 - Spine 4.2：内置 spine-cpp 4.2，运行时真实播放骨骼动画。
 - 资源包：`main1.obb`…`main*.obb`，每包默认 1GB，7z 低压缩；Windows 运行时启动时解压到 `Cache`。
 - Windows：测试打包（时间戳文件夹）和发行打包（运行时 MSI）。
@@ -356,7 +356,23 @@ powershell -ExecutionPolicy Bypass -File Tools/BuildWindows.ps1
 4. 运行时按 `FrameTime` 循环播放；
 5. 图片实体同样支持 Layer、缩放、点击、过场。
 
-### 6.3 地形 Heightmap
+### 6.3 摄像机模式
+
+场景检查器 → 摄像机：
+
+- **旁观视角（自由飞行）**：原有 WASD/QE + 鼠标视角
+- **受重力/碰撞（跳跃）**：
+  - 摄像机重力
+  - 跳跃速度
+  - 摄像机身高
+  - 摄像机半径
+  - Space 跳跃
+  - 只与启用了碰撞箱的静态对象碰撞
+  - 地面 y=0
+
+摄像机物理是轻量的玩家 AABB，适合第一/第三人称原型。
+
+### 6.4 地形 Heightmap
 
 - 编辑器菜单 **编辑 → 添加地形** 或层级 **+ 地形**
 - 地形实体在检查器中可设置：
@@ -371,7 +387,7 @@ powershell -ExecutionPolicy Bypass -File Tools/BuildWindows.ps1
 - 顶点法线按高度差重新计算，运行时同样渲染
 - 示例：`Samples/Terrain`
 
-### 6.4 Spine 4.2
+### 6.5 Spine 4.2
 
 支持：
 
@@ -393,13 +409,13 @@ powershell -ExecutionPolicy Bypass -File Tools/BuildWindows.ps1
 
 > Spine Runtime 使用需要遵守 Esoteric Software 的 Spine Runtimes License。每个使用 Spine 资产的用户仍需自行拥有 Spine Editor 授权。许可证在 `Source/ThirdParty/spine-lite/LICENSE`。
 
-### 6.5 Live2D MOC3
+### 6.6 Live2D MOC3
 
 MOC3 支持导入、复制伴随文件、生成预览图，并作为 2D 背景/按钮参与 Layer 和点击跳转。
 
 **当前不包含 MOC3 骨骼/表情实时播放**：MOC3 需要 Live2D Cubism Core 授权运行时。没有 Cubism Core 时，运行时不会把静态预览伪装成可播放动画。
 
-### 6.6 属性动画
+### 6.7 属性动画
 
 - 位置 / 旋转 / 缩放关键帧
 - 挂载到场景对象
@@ -407,7 +423,7 @@ MOC3 支持导入、复制伴随文件、生成预览图，并作为 2D 背景/�
 - 等待播放完成或直接打断
 - 在运行时按时间插值
 
-### 6.7 过场动画
+### 6.8 过场动画
 
 - 摄像机 Eye/Target/FOV 关键帧
 - 可选视频
@@ -416,8 +432,44 @@ MOC3 支持导入、复制伴随文件、生成预览图，并作为 2D 背景/�
 - 场景打开时自动播放
 - 点击图片按钮时播放指定过场
 
----
+### 6.9 自定义 GLSL 光影
 
+- 菜单 **项目 → GLSL 着色器编辑器**
+- 可直接编辑片元着色器，或导入 `.frag/.glsl`
+- 编译时调用 Vulkan SDK 的 `glslc.exe`，输出 `.spv`
+- 运行时和 Android **不编译 GLSL**，只读取预编译 SPIR-V
+- 应用到当前场景（场景级）
+- 内置 mesh/sprite/grid/spine Shader 在 CMake 构建时已预编译
+
+着色器接口：
+
+```glsl
+layout(set = 0, binding = 0) uniform FrameUniforms {
+    mat4 viewProjection;
+    vec4 lightDirection;
+    vec4 cameraPosition;
+} frame;
+layout(set = 1, binding = 0) uniform sampler2D albedo;
+
+layout(location = 0) in vec3 vNormal;
+layout(location = 1) in vec3 vWorldPosition;
+layout(location = 2) in vec4 vColor;
+layout(location = 3) in vec2 vUV;
+layout(location = 0) out vec4 outColor;
+```
+
+顶点 Shader 使用内置 mesh vertex；自定义片元必须保持上面的输入/输出布局。
+
+### 6.10 实时控制台
+
+编辑器启动时会额外打开一个 Win32 控制台窗口：
+
+- 实时输出 `HX_LOG_*`
+- 打包/CMake/Gradle 工具输出逐行显示
+- 显示正在编译的文件、Gradle 任务、资源包进度
+- 完整日志同时写入 `HXEditor.log` 与 `Dist/Logs`
+
+`RunProcess` 现在通过管道边执行边读取输出，不再等进程结束后一次性打印。
 ## 7. 资源导入
 
 ### 7.1 图片
@@ -689,10 +741,10 @@ AndroidIcon=
 二进制：
 
 - Magic `HXSN`
-- 当前版本 **10**
-- 兼容 v2–v10
+- 当前版本 **12**
+- 兼容 v2–v12
 - 小端序
-- 场景、相机、光照、重力、过场、属性动画、实体、Layer、GIF、Spine、地形高度图字段
+- 场景、相机、光照、重力、过场、属性动画、实体、Layer、GIF、Spine、地形高度图、摄像机物理、自定义 Shader 字段
 
 ### 11.3 `Assets/assets.hxassets`
 
@@ -836,6 +888,8 @@ Dist\Logs\
 - 纯 Vulkan 渲染，不支持 D3D/OpenGL 后端。
 - 材质系统是基础方向光/环境光，尚未做 PBR/阴影贴图。
 - 物理是轻量 AABB，不是完整刚体引擎。
+- MMD PMX/PMD 目前通过 Assimp 导入几何/材质/贴图，VMD 动作、物理刚体/关节尚未接入。
+- 自定义 GLSL 目前是场景级片元着色器；顶点着色器仍使用引擎内置 mesh vertex。
 - MOC3 没有 Cubism Core 实时播放。
 - Spine 支持基础骨骼动画、混合模式和多页图集；复杂裁剪蒙版/特殊混合组合尚未逐项回归。
 - FBX 导入依赖 Assimp DLL，Windows 编辑器需要；Android 运行时不需要。

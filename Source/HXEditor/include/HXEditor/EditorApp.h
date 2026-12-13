@@ -10,6 +10,7 @@
 #include "HXRuntime/EngineContext.h"
 
 #include <string>
+#include <vector>
 
 struct ImFont;
 
@@ -46,6 +47,8 @@ private:
     void DrawTouchSettings();
     void DrawProjectSettings();
     void DrawProjectPicker();
+    void DrawShaderEditor();
+    bool CompileSceneShader(std::string& error);
     void OpenDependencyInstaller();
     void DrawCutsceneEditor();
     void DrawAnimationEditor();
@@ -105,6 +108,9 @@ private:
     bool m_showModelImport = false;
     bool m_showTouchSettings = false;
     bool m_showProjectSettings = false;
+    bool m_showShaderEditor = false;
+    std::string m_shaderMessage;
+    std::vector<char> m_shaderSourceBuffer;
     int m_settingsTab = 0;
     int m_importUnit = 0;
     bool m_importApplyScale = true;

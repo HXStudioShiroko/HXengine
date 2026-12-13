@@ -50,6 +50,8 @@ private:
     int m_fpsFrames = 0;
     float m_fps = 0.0f;
     bool m_openCutscenePlayed = false;
+    Vec3 m_cameraVelocity{};
+    bool m_cameraGrounded = true;
     AnimationPlayer m_animations;
     PhysicsWorld m_physics;
     std::unordered_set<int> m_animationInside;

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string>
 #include <vector>
 
 namespace hx {
@@ -17,6 +18,7 @@ struct LogLine {
 class Log {
 public:
     static void Init(const std::string& filePath = {}, bool console = true);
+    static void EnableConsole(const std::wstring& title = L"HXEngine 实时日志");
     static void Shutdown();
 
     static void Write(LogLevel level, const char* format, ...);
