@@ -53,7 +53,7 @@
 | 图片/GIF 导入 | ◐ | 文件可复制；自动资产注册/应用贴图待接入 |
 | OBJ | ✅ | 原生 OBJ 加载 |
 | PMX | ◐ | Java 解析静态 PMX → OBJ，复制贴图；骨骼/VMD 未接入 |
-| FBX/glTF/GLB/DAE | ✅ | Android arm64 内置 Assimp，烘焙为 `.hxskel`；贴图提取简化 |
+| FBX/glTF/GLB/DAE | ✅ | Android arm64 内置 Assimp，烘焙为 `.hxskel`；自动提取最大漫反射贴图，多材质仍合并为单贴图 |
 | 视频 | ○ | 文件可复制；视频导入/播放器待接入 |
 | 资产列表 | ◐ | 控制台/项目目录可查看，独立资产面板待接入 |
 

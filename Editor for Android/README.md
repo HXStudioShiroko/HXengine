@@ -99,7 +99,7 @@ Android 触屏版 HXEngine 编辑器，包含：
 
 - 支持任意文件类型（图片、GIF、OBJ/PMX、音频、shader 等）；
 - **PMX**：内置 Java 静态 PMX→OBJ 转换器，复制材质贴图并应用到选中对象；
-- **FBX/glTF/GLB/DAE**：Android arm64 内置 Assimp，导入时烘焙 `.hxskel`。
+- **FBX/glTF/GLB/DAE**：Android arm64 内置 Assimp，导入时烘焙 `.hxskel`，并尝试提取最大漫反射贴图。
   复制后在项目资源目录中可用。
 - 重名文件自动追加 `.1`、`.2`。
 - 控制台记录完整导入路径。

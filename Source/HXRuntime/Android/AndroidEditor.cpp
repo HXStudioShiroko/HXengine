@@ -17,11 +17,22 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 
+#include <assimp/cimport.h>
+#include <assimp/material.h>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+#include <assimp/texture.h>
+
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -295,6 +306,125 @@ void SaveProject() {
     } else {
         HX_LOG_ERROR("Android 编辑器：场景保存失败 %s", path.c_str());
     }
+}
+
+void WriteLe16(std::ostream& out, uint16_t value) {
+    char bytes[2] = {static_cast<char>(value & 0xff), static_cast<char>((value >> 8) & 0xff)};
+    out.write(bytes, 2);
+}
+
+void WriteLe32(std::ostream& out, uint32_t value) {
+    char bytes[4] = {static_cast<char>(value & 0xff), static_cast<char>((value >> 8) & 0xff),
+                     static_cast<char>((value >> 16) & 0xff), static_cast<char>((value >> 24) & 0xff)};
+    out.write(bytes, 4);
+}
+
+bool WriteBmp32(const std::string& path, uint32_t width, uint32_t height, const aiTexel* pixels) {
+    if (!pixels || width == 0 || height == 0) return false;
+    const uint32_t rowBytes = width * 4;
+    const uint32_t imageBytes = rowBytes * height;
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+    out.put('B'); out.put('M');
+    WriteLe32(out, 54 + imageBytes);
+    WriteLe16(out, 0); WriteLe16(out, 0);
+    WriteLe32(out, 54);
+    WriteLe32(out, 40);
+    WriteLe32(out, width); WriteLe32(out, height);
+    WriteLe16(out, 1); WriteLe16(out, 32);
+    WriteLe32(out, 0);
+    WriteLe32(out, imageBytes);
+    WriteLe32(out, 2835); WriteLe32(out, 2835);
+    WriteLe32(out, 0); WriteLe32(out, 0);
+    for (int y = static_cast<int>(height) - 1; y >= 0; --y) {
+        for (uint32_t x = 0; x < width; ++x) {
+            const aiTexel& texel = pixels[static_cast<size_t>(y) * width + x];
+            out.put(static_cast<char>(texel.b));
+            out.put(static_cast<char>(texel.g));
+            out.put(static_cast<char>(texel.r));
+            out.put(static_cast<char>(texel.a));
+        }
+    }
+    return out.good();
+}
+
+std::string ExtractAssimpTexture(const std::string& source, const std::string& stem) {
+    const aiScene* scene = aiImportFile(source.c_str(), aiProcess_Triangulate);
+    if (!scene) return {};
+    int chosenTexture = -1;
+    std::string chosenExternal;
+    uint64_t chosenScore = 0;
+    for (unsigned m = 0; m < scene->mNumMaterials; ++m) {
+        aiString texturePath;
+        if (aiGetMaterialTexture(scene->mMaterials[m], aiTextureType_DIFFUSE, 0, &texturePath,
+                                 nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != aiReturn_SUCCESS) {
+            continue;
+        }
+        const std::string path = texturePath.C_Str();
+        if (path.empty()) continue;
+        if (path[0] == '*') {
+            const int index = std::atoi(path.c_str() + 1);
+            if (index < 0 || index >= static_cast<int>(scene->mNumTextures)) continue;
+            const aiTexture* texture = scene->mTextures[index];
+            if (!texture || !texture->pcData) continue;
+            const uint64_t score = texture->mHeight > 0
+                                       ? static_cast<uint64_t>(texture->mWidth) * texture->mHeight * 4
+                                       : static_cast<uint64_t>(texture->mWidth);
+            if (score > chosenScore) {
+                chosenScore = score;
+                chosenTexture = index;
+                chosenExternal.clear();
+            }
+        } else {
+            const size_t slash = source.find_last_of("/\\");
+            const std::string dir = slash == std::string::npos ? std::string() : source.substr(0, slash + 1);
+            std::string normalized = path;
+            std::replace(normalized.begin(), normalized.end(), '\\', '/');
+            const std::string external = dir + normalized;
+            const std::vector<uint8_t> data = hx::FileSystem::ReadBinary(external);
+            if (data.empty()) continue;
+            if (data.size() > chosenScore) {
+                chosenScore = data.size();
+                chosenTexture = -1;
+                chosenExternal = external;
+            }
+        }
+    }
+    if (chosenTexture < 0 && chosenExternal.empty()) {
+        aiReleaseImport(scene);
+        return {};
+    }
+    const std::string directory = g_editor->Context.CurrentProject.Resolve("Assets/Images");
+    std::error_code directoryError;
+    std::filesystem::create_directories(std::filesystem::path(directory), directoryError);
+    std::string extension = "bmp";
+    std::string destination = hx::FileSystem::Join(directory, stem + "_texture.bmp");
+    bool ok = false;
+    if (chosenTexture >= 0) {
+        const aiTexture* texture = scene->mTextures[chosenTexture];
+        if (texture->mHeight > 0) {
+            ok = WriteBmp32(destination, texture->mWidth, texture->mHeight,
+                            reinterpret_cast<const aiTexel*>(texture->pcData));
+        } else {
+            if (texture->CheckFormat("jpg") || texture->CheckFormat("jpeg")) extension = "jpg";
+            else if (texture->CheckFormat("bmp")) extension = "bmp";
+            else if (texture->CheckFormat("tga")) extension = "tga";
+            else extension = "png";
+            destination = hx::FileSystem::Join(directory, stem + "_texture." + extension);
+            ok = hx::FileSystem::WriteBinary(destination, texture->pcData, texture->mWidth);
+        }
+    } else {
+        const size_t dot = chosenExternal.find_last_of('.');
+        if (dot != std::string::npos) extension = chosenExternal.substr(dot + 1);
+        destination = hx::FileSystem::Join(directory, stem + "_texture." + extension);
+        const std::vector<uint8_t> data = hx::FileSystem::ReadBinary(chosenExternal);
+        ok = !data.empty() && hx::FileSystem::WriteBinary(destination, data.data(), data.size());
+    }
+    aiReleaseImport(scene);
+    if (!ok) return {};
+    HX_LOG_INFO("Android 模型贴图已提取：%s（%llu 字节）", destination.c_str(),
+                static_cast<unsigned long long>(chosenScore));
+    return g_editor->Context.CurrentProject.Relative(destination);
 }
 
 } // namespace
@@ -818,6 +948,10 @@ JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeImportModel(
     if (g_editor->Selected >= 0 && g_editor->Selected < static_cast<int>(scene->Entities.size())) {
         scene->Entities[static_cast<size_t>(g_editor->Selected)].ModelAsset =
                 g_editor->Context.CurrentProject.Relative(destination);
+        const std::string texture = ExtractAssimpTexture(source, stem);
+        if (!texture.empty()) {
+            scene->Entities[static_cast<size_t>(g_editor->Selected)].TextureAsset = texture;
+        }
         SaveProject();
     }
     HX_LOG_INFO("Android 模型已导入：%s", destination.c_str());
