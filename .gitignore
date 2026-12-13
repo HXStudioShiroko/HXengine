@@ -43,3 +43,4 @@ Assets/Cache/
 # Python
 __pycache__/
 *.pyc
+!Platform/Android/app/src/main/res/**/*.png
