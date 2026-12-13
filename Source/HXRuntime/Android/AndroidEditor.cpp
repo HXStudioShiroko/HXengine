@@ -250,7 +250,11 @@ std::string SceneInfo() {
            << ",\"is2D\":" << (scene->Is2D ? 1 : 0)
            << ",\"gravity\":" << (scene->GravityEnabled ? 1 : 0)
            << ",\"cameraPhysics\":" << (scene->CameraPhysics ? 1 : 0)
-           << ",\"orthoHeight\":" << scene->OrthoHeight << ",\"scenes\":[";
+           << ",\"orthoHeight\":" << scene->OrthoHeight
+           << ",\"lightX\":" << scene->LightDirection.x << ",\"lightY\":" << scene->LightDirection.y
+           << ",\"lightZ\":" << scene->LightDirection.z << ",\"ambient\":" << scene->Ambient
+           << ",\"gridAlpha\":" << scene->GridAlpha
+           << ",\"scenes\":[";
     for (size_t i = 0; i < g_editor->Context.Scenes.Scenes.size(); ++i) {
         if (i) stream << ',';
         stream << "{\"index\":" << i << ",\"name\":\""
@@ -921,6 +925,28 @@ JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetFrameAnim
     entity.FrameCount = std::max(1, static_cast<int>(count));
     entity.FrameFps = std::max(1.0f, fps);
     entity.FrameTime = 0.0f;
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetEntityLayer(
+        JNIEnv*, jobject, jint index, jint layer) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    scene->Entities[static_cast<size_t>(index)].Layer = layer;
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetSceneAppearance(
+        JNIEnv*, jobject, jfloat lx, jfloat ly, jfloat lz, jfloat ambient, jfloat gridAlpha) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return;
+    scene->LightDirection = hx::Normalize(hx::Vec3{lx, ly, lz});
+    scene->Ambient = std::clamp(ambient, 0.0f, 1.0f);
+    scene->GridAlpha = std::clamp(gridAlpha, 0.0f, 1.0f);
     SaveProject();
 }
 

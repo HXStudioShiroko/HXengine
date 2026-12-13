@@ -72,6 +72,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     private TextView sceneLabel;
     private EditText nameField;
     private EditText posX, posY, posZ, rotX, rotY, rotZ, scaleX, scaleY, scaleZ;
+    private EditText layerField, lightXField, lightYField, lightZField, ambientField, gridField;
     private EditText animationTimeField, cutsceneTimeField;
     private CheckBox collisionBox, physicsBox, scene2DBox, gravityBox, cameraPhysicsBox;
     private String nativeLog = "";
@@ -266,6 +267,9 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         inspectorBody.addView(vecRow("位置 X", posX, "Y", posY, "Z", posZ));
         inspectorBody.addView(vecRow("旋转 X", rotX, "Y", rotY, "Z", rotZ));
         inspectorBody.addView(vecRow("缩放 X", scaleX, "Y", scaleY, "Z", scaleZ));
+        layerField = numberField("0");
+        inspectorBody.addView(tinyLabel("2D Layer（越小越靠后）"));
+        inspectorBody.addView(layerField);
         collisionBox = new CheckBox(this);
         collisionBox.setText("碰撞箱");
         collisionBox.setTextColor(TEXT);
@@ -350,6 +354,22 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         cameraPhysicsBox.setTextColor(TEXT);
         cameraPhysicsBox.setTextSize(10);
         inspectorBody.addView(cameraPhysicsBox);
+        inspectorBody.addView(tinyLabel("光照方向 X/Y/Z"));
+        LinearLayout lightRow = new LinearLayout(this);
+        lightRow.setOrientation(LinearLayout.HORIZONTAL);
+        lightXField = numberField("-0.45");
+        lightYField = numberField("-1");
+        lightZField = numberField("-0.35");
+        lightRow.addView(lightXField, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        lightRow.addView(lightYField, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        lightRow.addView(lightZField, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        inspectorBody.addView(lightRow);
+        ambientField = numberField("0.22");
+        gridField = numberField("0.55");
+        inspectorBody.addView(tinyLabel("环境光"));
+        inspectorBody.addView(ambientField);
+        inspectorBody.addView(tinyLabel("网格透明度"));
+        inspectorBody.addView(gridField);
         inspectorBody.addView(smallButton("应用场景设置", v -> applySceneSettings()));
 
         inspectorBody.addView(section("摄像机"));
@@ -470,6 +490,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 parseFloat(scaleX, 1), parseFloat(scaleY, 1), parseFloat(scaleZ, 1));
         surface.setCollision(selected, collisionBox.isChecked());
         surface.setPhysics(selected, physicsBox.isChecked());
+        surface.setLayer(selected, parseInt(layerField, 0));
         log("应用对象属性：#" + selected);
         refreshInfo();
     }
@@ -478,6 +499,9 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         if (surface == null) return;
         surface.setSceneSettings(scene2DBox.isChecked(), gravityBox.isChecked(),
                 cameraPhysicsBox.isChecked(), 10.0f);
+        surface.setSceneAppearance(parseFloat(lightXField, -0.45f), parseFloat(lightYField, -1.0f),
+                parseFloat(lightZField, -0.35f), parseFloat(ambientField, 0.22f),
+                parseFloat(gridField, 0.55f));
         log("应用场景设置");
         refreshInfo();
     }
@@ -1089,6 +1113,11 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             if (!scene2DBox.hasFocus()) scene2DBox.setChecked(object.optInt("is2D", 0) == 1);
             if (!gravityBox.hasFocus()) gravityBox.setChecked(object.optInt("gravity", 0) == 1);
             if (!cameraPhysicsBox.hasFocus()) cameraPhysicsBox.setChecked(object.optInt("cameraPhysics", 0) == 1);
+            if (!lightXField.hasFocus()) lightXField.setText(String.format(Locale.US, "%.2f", object.optDouble("lightX", -0.45)));
+            if (!lightYField.hasFocus()) lightYField.setText(String.format(Locale.US, "%.2f", object.optDouble("lightY", -1.0)));
+            if (!lightZField.hasFocus()) lightZField.setText(String.format(Locale.US, "%.2f", object.optDouble("lightZ", -0.35)));
+            if (!ambientField.hasFocus()) ambientField.setText(String.format(Locale.US, "%.2f", object.optDouble("ambient", 0.22)));
+            if (!gridField.hasFocus()) gridField.setText(String.format(Locale.US, "%.2f", object.optDouble("gridAlpha", 0.55)));
             JSONArray animations = object.optJSONArray("animations");
             if (animations != null) refreshAnimations(animations);
             JSONArray cutscenes = object.optJSONArray("cutscenes");
@@ -1119,6 +1148,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 if (!scaleZ.hasFocus()) scaleZ.setText(String.format(Locale.US, "%.2f", entity.optDouble("sz")));
                 collisionBox.setChecked(entity.optInt("collision", 0) == 1);
                 physicsBox.setChecked(entity.optInt("physics", 0) == 1);
+                if (!layerField.hasFocus()) layerField.setText(String.valueOf(entity.optInt("layer", 0)));
             } else {
                 selectionText.setText("未选中对象");
                 statusText.setText("场景：" + scene);

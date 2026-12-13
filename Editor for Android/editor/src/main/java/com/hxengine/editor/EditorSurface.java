@@ -167,6 +167,10 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     public void setFrameAnimation(int index, String directory, int count, float fps) {
         nativeSetFrameAnimation(index, directory, count, fps);
     }
+    public void setLayer(int index, int layer) { nativeSetEntityLayer(index, layer); }
+    public void setSceneAppearance(float lx, float ly, float lz, float ambient, float gridAlpha) {
+        nativeSetSceneAppearance(lx, ly, lz, ambient, gridAlpha);
+    }
     public int sculpt(float x, float y, int mode, float radius, float strength) {
         return nativeSculpt(x, y, mode, radius, strength);
     }
@@ -216,6 +220,8 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     private native void nativeClearSceneShader();
     private native int nativeImportModel(String sourcePath);
     private native void nativeSetFrameAnimation(int index, String directory, int count, float fps);
+    private native void nativeSetEntityLayer(int index, int layer);
+    private native void nativeSetSceneAppearance(float lx, float ly, float lz, float ambient, float gridAlpha);
     private native int nativeSculpt(float x, float y, int mode, float radius, float strength);
     private native String nativeLogTail();
 }
