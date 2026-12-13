@@ -126,6 +126,12 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     }
     public void setTexture(int index, String path) { nativeSetTexture(index, path); }
     public void setModel(int index, String path) { nativeSetModel(index, path); }
+    public int addAnimation(String name) { return nativeAddAnimation(name); }
+    public void addAnimationKey(int animationIndex, int target, float time) {
+        nativeAddAnimationKey(animationIndex, target, time);
+    }
+    public void assignAnimation(int animationIndex) { nativeAssignAnimation(animationIndex); }
+    public void deleteAnimation(int animationIndex) { nativeDeleteAnimation(animationIndex); }
     public int sculpt(float x, float y, int mode, float radius, float strength) {
         return nativeSculpt(x, y, mode, radius, strength);
     }
@@ -162,6 +168,10 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
                                                float orthoHeight);
     private native void nativeSetTexture(int index, String path);
     private native void nativeSetModel(int index, String path);
+    private native int nativeAddAnimation(String name);
+    private native void nativeAddAnimationKey(int animationIndex, int target, float time);
+    private native void nativeAssignAnimation(int animationIndex);
+    private native void nativeDeleteAnimation(int animationIndex);
     private native int nativeSculpt(float x, float y, int mode, float radius, float strength);
     private native String nativeLogTail();
 }

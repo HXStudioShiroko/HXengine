@@ -60,6 +60,8 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     private LinearLayout hierarchyList;
     private LinearLayout inspectorBody;
     private LinearLayout assetList;
+    private LinearLayout animationList;
+    private int selectedAnimation = -1;
     private TextView consoleText;
     private TextView statusText;
     private TextView selectionText;
@@ -81,6 +83,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     private GestureDetector gestures;
     private ScaleGestureDetector scaleGestures;
     private String hierarchySignature = "";
+    private String animationSignature = "";
     private String console = "";
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
@@ -281,6 +284,16 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         assetList = new LinearLayout(this);
         assetList.setOrientation(LinearLayout.VERTICAL);
         inspectorBody.addView(assetList);
+
+        inspectorBody.addView(section("属性动画"));
+        LinearLayout animationActions = new LinearLayout(this);
+        animationActions.setOrientation(LinearLayout.HORIZONTAL);
+        animationActions.addView(smallButton("+ 动画", v -> addAnimation()));
+        animationActions.addView(smallButton("+ 关键帧", v -> addAnimationKey()));
+        inspectorBody.addView(animationActions);
+        animationList = new LinearLayout(this);
+        animationList.setOrientation(LinearLayout.VERTICAL);
+        inspectorBody.addView(animationList);
 
         inspectorBody.addView(section("场景"));
         scene2DBox = new CheckBox(this);
@@ -608,6 +621,84 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         refreshInfo();
     }
 
+    private void addAnimation() {
+        if (surface == null) return;
+        final EditText field = numberField("动画");
+        field.setInputType(InputType.TYPE_CLASS_TEXT);
+        new AlertDialog.Builder(this)
+                .setTitle("新建属性动画")
+                .setView(field)
+                .setPositiveButton("创建", (dialog, which) -> {
+                    int index = surface.addAnimation(field.getText().toString().trim());
+                    selectedAnimation = index;
+                    log("新建动画 #" + index);
+                    refreshInfo();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void addAnimationKey() {
+        if (surface == null || selectedAnimation < 0) {
+            toast("请先创建/选择动画");
+            return;
+        }
+        if (selected < 0) {
+            toast("请先选中对象");
+            return;
+        }
+        surface.addAnimationKey(selectedAnimation, 0, 0.0f);
+        surface.addAnimationKey(selectedAnimation, 1, 0.0f);
+        surface.addAnimationKey(selectedAnimation, 2, 0.0f);
+        log("已添加关键帧：位置/旋转/缩放 @0s");
+        refreshInfo();
+    }
+
+    private void refreshAnimations(JSONArray animations) {
+        if (animationList == null) return;
+        StringBuilder signature = new StringBuilder();
+        for (int i = 0; i < animations.length(); ++i) {
+            try {
+                signature.append(animations.getJSONObject(i).optString("name")).append(',');
+            } catch (Exception ignored) {
+            }
+        }
+        if (signature.toString().equals(animationSignature)) return;
+        animationSignature = signature.toString();
+        animationList.removeAllViews();
+        if (animations.length() == 0) {
+            animationList.addView(tinyLabel("暂无动画"));
+            return;
+        }
+        for (int i = 0; i < animations.length(); ++i) {
+            try {
+                JSONObject animation = animations.getJSONObject(i);
+                TextView row = new TextView(this);
+                row.setText((i == selectedAnimation ? "▶ " : "   ") + animation.optString("name")
+                        + "  " + String.format(Locale.US, "%.1fs", animation.optDouble("duration")));
+                row.setTextColor(i == selectedAnimation ? ACCENT : TEXT);
+                row.setTextSize(10);
+                row.setPadding(dp(6), dp(6), dp(6), dp(6));
+                final int index = i;
+                row.setOnClickListener(v -> {
+                    selectedAnimation = index;
+                    if (surface != null) surface.assignAnimation(index);
+                    log("应用动画 #" + index);
+                    refreshInfo();
+                });
+                row.setOnLongClickListener(v -> {
+                    if (surface != null) surface.deleteAnimation(index);
+                    selectedAnimation = -1;
+                    log("删除动画 #" + index);
+                    refreshInfo();
+                    return true;
+                });
+                animationList.addView(row);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private void showHelp() {
         String text = "HXEngine Android 编辑器\n\n"
                 + "【布局】\n"
@@ -720,6 +811,8 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             if (!scene2DBox.hasFocus()) scene2DBox.setChecked(object.optInt("is2D", 0) == 1);
             if (!gravityBox.hasFocus()) gravityBox.setChecked(object.optInt("gravity", 0) == 1);
             if (!cameraPhysicsBox.hasFocus()) cameraPhysicsBox.setChecked(object.optInt("cameraPhysics", 0) == 1);
+            JSONArray animations = object.optJSONArray("animations");
+            if (animations != null) refreshAnimations(animations);
 
             JSONArray entities = object.optJSONArray("entities");
             if (entities == null) return;

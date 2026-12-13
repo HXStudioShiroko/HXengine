@@ -244,8 +244,15 @@ std::string SceneInfo() {
         stream << "{\"index\":" << i << ",\"name\":\""
                << EscapeJson(g_editor->Context.Scenes.Scenes[i].Name) << "\"}";
     }
-    stream << "],\"entities\":[";
-    for (size_t i = 0; i < scene->Entities.size(); ++i) {
+    stream << "],\"animations\":[";
+    for (size_t i = 0; i < scene->Animations.size(); ++i) {
+        if (i) stream << ',';
+        stream << "{\"index\":" << i << ",\"name\":\""
+               << EscapeJson(scene->Animations[i].Name) << "\",\"duration\":"
+               << scene->Animations[i].Duration << ",\"tracks\":"
+               << scene->Animations[i].Tracks.size() << "}";
+    }
+    stream << "],\"entities\":[";    for (size_t i = 0; i < scene->Entities.size(); ++i) {
         const hx::Entity& entity = scene->Entities[i];
         if (i) stream << ',';
         stream << "{\"index\":" << i << ",\"name\":\"" << EscapeJson(entity.Name) << "\",\"x\":"
@@ -667,6 +674,88 @@ JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetModel(JNI
     hx::Scene* scene = CurrentScene();
     if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
     scene->Entities[static_cast<size_t>(index)].ModelAsset = FromJava(env, path);
+    SaveProject();
+}
+
+JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeAddAnimation(JNIEnv* env, jobject,
+                                                                                   jstring name) {
+    if (!g_editor || !g_editor->Ready) return -1;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return -1;
+    hx::AnimationClip clip;
+    clip.Name = FromJava(env, name);
+    if (clip.Name.empty()) clip.Name = "动画";
+    for (int target = 0; target < 3; ++target) {
+        hx::AnimationTrack track;
+        track.Target = static_cast<hx::AnimationTarget>(target);
+        hx::AnimationKey key;
+        key.Time = 0.0f;
+        if (g_editor->Selected >= 0 &&
+            g_editor->Selected < static_cast<int>(scene->Entities.size())) {
+            const hx::Entity& entity = scene->Entities[static_cast<size_t>(g_editor->Selected)];
+            key.Value = target == 0 ? entity.Position : (target == 1 ? entity.RotationDegrees : entity.Scale);
+        }
+        track.Keys.push_back(key);
+        clip.Tracks.push_back(track);
+    }
+    scene->Animations.push_back(clip);
+    SaveProject();
+    return static_cast<int>(scene->Animations.size()) - 1;
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeAddAnimationKey(
+        JNIEnv*, jobject, jint animationIndex, jint target, jfloat time) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || animationIndex < 0 || animationIndex >= static_cast<int>(scene->Animations.size())) return;
+    if (g_editor->Selected < 0 || g_editor->Selected >= static_cast<int>(scene->Entities.size())) return;
+    hx::AnimationClip& clip = scene->Animations[static_cast<size_t>(animationIndex)];
+    hx::AnimationTarget animationTarget = static_cast<hx::AnimationTarget>(std::clamp(static_cast<int>(target), 0, 2));
+    hx::AnimationTrack* track = nullptr;
+    for (hx::AnimationTrack& candidate : clip.Tracks) {
+        if (candidate.Target == animationTarget) {
+            track = &candidate;
+            break;
+        }
+    }
+    if (!track) {
+        clip.Tracks.push_back({animationTarget, {}});
+        track = &clip.Tracks.back();
+    }
+    const hx::Entity& entity = scene->Entities[static_cast<size_t>(g_editor->Selected)];
+    hx::AnimationKey key;
+    key.Time = std::max(0.0f, time);
+    key.Value = animationTarget == hx::AnimationTarget::Position
+                    ? entity.Position
+                    : (animationTarget == hx::AnimationTarget::Rotation ? entity.RotationDegrees : entity.Scale);
+    track->Keys.push_back(key);
+    std::sort(track->Keys.begin(), track->Keys.end(),
+              [](const hx::AnimationKey& a, const hx::AnimationKey& b) { return a.Time < b.Time; });
+    clip.Duration = std::max(clip.Duration, key.Time + 0.5f);
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeAssignAnimation(JNIEnv*, jobject,
+                                                                                     jint animationIndex) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || animationIndex < 0 || animationIndex >= static_cast<int>(scene->Animations.size())) return;
+    if (g_editor->Selected < 0 || g_editor->Selected >= static_cast<int>(scene->Entities.size())) return;
+    scene->Entities[static_cast<size_t>(g_editor->Selected)].AnimationClip =
+            scene->Animations[static_cast<size_t>(animationIndex)].Name;
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeDeleteAnimation(JNIEnv*, jobject,
+                                                                                     jint animationIndex) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || animationIndex < 0 || animationIndex >= static_cast<int>(scene->Animations.size())) return;
+    scene->Animations.erase(scene->Animations.begin() + animationIndex);
     SaveProject();
 }
 
