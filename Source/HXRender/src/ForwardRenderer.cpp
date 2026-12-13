@@ -304,6 +304,11 @@ ForwardRenderer::SkeletalRuntime* ForwardRenderer::GetSkeletal(const std::string
 
 bool ForwardRenderer::BuildTerrainMesh(VulkanContext& context, const Entity& entity, TerrainRuntime& runtime) {
     const TerrainData& terrain = entity.Terrain;
+    if (!std::isfinite(terrain.Width) || !std::isfinite(terrain.Depth) ||
+        !std::isfinite(terrain.HeightScale) || terrain.Width < 0.01f || terrain.Depth < 0.01f ||
+        terrain.HeightScale < 0.01f) {
+        return false;
+    }
     const int cells = std::clamp(terrain.Resolution, 2, 256);
     const int row = cells + 1;
     if (terrain.Heights.size() != static_cast<size_t>(row) * row) return false;
@@ -609,8 +614,14 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
             auto& runtimePtr = m_terrains[&entity];
             if (!runtimePtr) runtimePtr = std::make_unique<TerrainRuntime>();
             TerrainRuntime& runtime = *runtimePtr;
-            if (runtime.Revision != entity.Terrain.Revision && !BuildTerrainMesh(*m_context, entity, runtime)) {
-                continue;
+            if (runtime.Revision != entity.Terrain.Revision) {
+                // Terrain geometry is rebuilt while dragging in the editor.
+                // The previous vertex/index buffers may still be referenced by
+                // an in-flight frame, so finish them before recreating.
+                vkDeviceWaitIdle(m_context->Device);
+                if (!BuildTerrainMesh(*m_context, entity, runtime)) {
+                    continue;
+                }
             }
             if (runtime.GpuMesh.IsIndexed()) {
                 VkBuffer vertexBuffer = runtime.GpuMesh.VertexBuffer();

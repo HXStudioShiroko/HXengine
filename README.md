@@ -375,7 +375,8 @@ powershell -ExecutionPolicy Bypass -File Tools/BuildWindows.ps1
 ### 6.4 地形 Heightmap
 
 - 编辑器菜单 **编辑 → 添加地形** 或层级 **+ 地形**
-- 地形实体在检查器中可设置：
+- 生成时先弹窗输入分辨率、宽度、深度、高度缩放
+- 地形实体在检查器中仍可继续调整：
   - 分辨率（8–256 单元）
   - 宽度 / 深度
   - 高度缩放

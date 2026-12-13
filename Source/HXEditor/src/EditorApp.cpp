@@ -2210,16 +2210,20 @@ void EditorApp::ResetTerrainHeights(Entity& entity) {
 }
 
 void EditorApp::AddTerrain() {
+    m_showTerrainDialog = true;
+}
+
+void EditorApp::CreateTerrain(int resolution, float width, float depth, float heightScale) {
     Scene& scene = m_context.Scenes.Current();
     Entity terrain;
     terrain.Name = "地形";
     terrain.Position = {0.0f, 0.0f, 0.0f};
     terrain.Color = {0.42f, 0.46f, 0.38f, 1.0f};
     terrain.Terrain.Enabled = true;
-    terrain.Terrain.Resolution = 64;
-    terrain.Terrain.Width = 40.0f;
-    terrain.Terrain.Depth = 40.0f;
-    terrain.Terrain.HeightScale = 4.0f;
+    terrain.Terrain.Resolution = std::clamp(resolution, 8, 256);
+    terrain.Terrain.Width = std::clamp(width, 1.0f, 500.0f);
+    terrain.Terrain.Depth = std::clamp(depth, 1.0f, 500.0f);
+    terrain.Terrain.HeightScale = std::clamp(heightScale, 0.1f, 100.0f);
     const int row = terrain.Terrain.Resolution + 1;
     terrain.Terrain.Heights.assign(static_cast<size_t>(row) * row, 0.0f);
     terrain.Terrain.Revision = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -2227,7 +2231,35 @@ void EditorApp::AddTerrain() {
     m_selected = static_cast<int>(scene.Entities.size()) - 1;
     m_terrainSculpt = true;
     m_sceneDirty = true;
-    HX_LOG_INFO("已在场景“%s”中添加地形。", scene.Name.c_str());
+    HX_LOG_INFO("已添加地形：%d x %d 单元，%.1f x %.1f，高度 %.2f", row, row,
+                scene.Entities[static_cast<size_t>(m_selected)].Terrain.Width,
+                scene.Entities[static_cast<size_t>(m_selected)].Terrain.Depth,
+                scene.Entities[static_cast<size_t>(m_selected)].Terrain.HeightScale);
+}
+
+void EditorApp::DrawTerrainDialog() {
+    if (!m_showTerrainDialog) return;
+    if (!ImGui::IsPopupOpen("新建地形")) ImGui::OpenPopup("新建地形");
+    if (ImGui::BeginPopupModal("新建地形", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("设置地形尺寸后再生成：");
+        ImGui::InputInt("分辨率（单元）", &m_newTerrainResolution);
+        ImGui::DragFloat("宽度", &m_newTerrainWidth, 0.5f, 1.0f, 500.0f);
+        ImGui::DragFloat("深度", &m_newTerrainDepth, 0.5f, 1.0f, 500.0f);
+        ImGui::DragFloat("高度缩放", &m_newTerrainHeightScale, 0.05f, 0.1f, 100.0f);
+        ImGui::TextDisabled("分辨率范围 8–256；单元越多，笔刷越细，性能开销越高。");
+        if (ImGui::Button("生成地形")) {
+            m_newTerrainResolution = std::clamp(m_newTerrainResolution, 8, 256);
+            CreateTerrain(m_newTerrainResolution, m_newTerrainWidth, m_newTerrainDepth, m_newTerrainHeightScale);
+            m_showTerrainDialog = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("取消")) {
+            m_showTerrainDialog = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
 }
 
 bool EditorApp::RaycastTerrain(const Entity& entity, const Vec3& origin, const Vec3& direction,
@@ -3387,6 +3419,7 @@ void EditorApp::Frame() {
     DrawProjectSettings();
     DrawProjectPicker();
     DrawShaderEditor();
+    DrawTerrainDialog();
     DrawToolchainModal();
     DrawBuildDialog();
 

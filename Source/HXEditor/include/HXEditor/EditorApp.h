@@ -65,6 +65,8 @@ private:
     void SwitchScene(int index);
     void AddCube();
     void AddTerrain();
+    void CreateTerrain(int resolution, float width, float depth, float heightScale);
+    void DrawTerrainDialog();
     void ResetTerrainHeights(Entity& entity);
     bool RaycastTerrain(const Entity& entity, const Vec3& origin, const Vec3& direction, Vec3& hit) const;
     void ApplyTerrainBrush(Entity& entity, const Vec3& hit);
@@ -109,6 +111,11 @@ private:
     bool m_showTouchSettings = false;
     bool m_showProjectSettings = false;
     bool m_showShaderEditor = false;
+    bool m_showTerrainDialog = false;
+    int m_newTerrainResolution = 64;
+    float m_newTerrainWidth = 40.0f;
+    float m_newTerrainDepth = 40.0f;
+    float m_newTerrainHeightScale = 4.0f;
     std::string m_shaderMessage;
     std::vector<char> m_shaderSourceBuffer;
     int m_settingsTab = 0;
