@@ -1,0 +1,5 @@
+// HXEngine 1.0.0 - Android build entry point.
+// Toolchain: Gradle 8.7, AGP 8.5.2, JDK 21, Android SDK 34, NDK r27c.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

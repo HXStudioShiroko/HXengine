@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HXEngine 依赖安装向导</title>
+<style>
+  :root {
+    --bg: #101318;
+    --panel: #181d24;
+    --panel2: #1f2630;
+    --line: #303a47;
+    --text: #e7edf5;
+    --muted: #93a1b3;
+    --accent: #64d2ff;
+    --ok: #61d99a;
+    --warn: #ffbd5c;
+    --danger: #ff6f6f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 600px at 20% 0%, #1a2834 0%, var(--bg) 55%);
+    color: var(--text);
+    font: 14px/1.55 "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  }
+  header {
+    padding: 28px clamp(18px, 5vw, 64px) 16px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(100,210,255,.08), transparent);
+  }
+  h1 { margin: 0 0 6px; font-size: clamp(22px, 3vw, 34px); letter-spacing: .5px; }
+  .sub { color: var(--muted); max-width: 1000px; }
+  .toolbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 12px clamp(18px, 5vw, 64px);
+    background: rgba(16,19,24,.94); border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(8px);
+  }
+  button, .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); background: var(--panel2); color: var(--text);
+    border-radius: 8px; padding: 8px 13px; cursor: pointer; text-decoration: none;
+    font: inherit; white-space: nowrap;
+  }
+  button:hover, .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .primary { background: #174a5c; border-color: #287a96; color: #dff8ff; }
+  .primary:hover { background: #1b5a70; color: #fff; }
+  .ghost { background: transparent; }
+  .count { color: var(--muted); margin-left: auto; }
+  main { padding: 20px clamp(18px, 5vw, 64px) 50px; max-width: 1500px; margin: 0 auto; }
+  .notice {
+    border: 1px solid #3a4f5c; background: #16242c; color: #b9d9e6;
+    border-radius: 10px; padding: 12px 15px; margin-bottom: 18px;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
+  .card {
+    background: linear-gradient(180deg, var(--panel2), var(--panel));
+    border: 1px solid var(--line); border-radius: 12px; padding: 15px 16px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .card.missing { border-color: #5b4a2b; }
+  .card.installed { border-color: #24533b; }
+  .row { display: flex; align-items: flex-start; gap: 10px; }
+  .row input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+  .title { font-size: 16px; font-weight: 600; }
+  .badge {
+    display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 99px;
+    border: 1px solid var(--line); color: var(--muted); margin-left: 6px;
+  }
+  .badge.req { color: var(--warn); border-color: #5b4a2b; }
+  .badge.opt { color: #9fb4c8; }
+  .desc { color: var(--muted); font-size: 12.5px; }
+  .url {
+    color: #8fd8ff; font-family: Consolas, monospace; font-size: 11.5px;
+    word-break: break-all; background: #0f151b; border: 1px solid var(--line);
+    border-radius: 7px; padding: 6px 8px;
+  }
+  .cmd {
+    font-family: Consolas, monospace; font-size: 11.5px; color: #c9d7e6;
+    background: #0d1319; border: 1px dashed #32404e; border-radius: 7px; padding: 7px 8px;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .actions a, .actions button { font-size: 12.5px; padding: 6px 10px; }
+  footer { color: var(--muted); padding: 20px clamp(18px, 5vw, 64px); border-top: 1px solid var(--line); }
+  .small { font-size: 12px; color: var(--muted); }
+  code { color: #b9e7ff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HXEngine 依赖安装向导</h1>
+  <div class="sub">
+    勾选你机器上缺失的组件，先点“下载勾选”保存安装包/压缩包；需要自动下载、执行安装程序并解压压缩包时，点“打开本地 Python 安装助手”。
+    浏览器受安全限制不能直接执行安装程序或解压到任意目录，Python 助手负责这些操作。
+  </div>
+</header>
+
+<div class="toolbar">
+  <button class="primary" id="downloadChecked">下载勾选</button>
+  <button id="copyLinks">复制勾选直链</button>
+  <button id="selectMissing">全选推荐</button>
+  <button id="selectNone">全不选</button>
+  <button class="ghost" id="openHelper">打开本地 Python 安装助手</button>
+  <a class="btn ghost" href="HXEngine-Dependency-Installer.py" download>下载 Python 助手</a>
+  <span class="count" id="count"></span>
+</div>
+
+<main>
+  <div class="notice">
+    <b>推荐安装顺序：</b>Visual Studio（勾选“使用 C++ 的桌面开发”）→ JDK 21 → Android SDK 34 → NDK r27c → Gradle 8.7 → WiX → 7-Zip。
+    本页所有下载均为官方直链。Android SDK 34 使用 Google 命令行工具，再执行本页给出的 <code>sdkmanager</code> 命令安装 platforms/build-tools。
+    压缩包建议解压到无空格、无中文的路径，例如 <code>C:\HXEngineTools</code>。
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="notice" style="margin-top:18px">
+    Python 助手会自动检测已安装项、下载所选安装包、运行 exe/msi、解压 zip 到目标目录，并可在安装 Android 命令行工具后自动执行
+    <code>sdkmanager</code> 安装 Android 34。首次运行需要 Python 3.9+。
+  </div>
+</main>
+
+<footer>
+  HXEngine 1.0.0 · 依赖安装向导 · 链接均指向官方发布地址，下载后请核对文件来源。
+</footer>
+
+<script>
+const deps = [
+  {
+    id: "vs2022", name: "Visual Studio 2022 Community", required: true, version: "17.x",
+    desc: "安装时勾选“使用 C++ 的桌面开发”；构建 HXEditor / HXRuntime 所需。",
+    url: "https://aka.ms/vs/17/release/vs_community.exe",
+    file: "vs_community_2022.exe", kind: "exe",
+    check: "vswhere -version [17.0,18.0)"
+  },
+  {
+    id: "vs2019", name: "Visual Studio 2019 Community", required: false, version: "16.x",
+    desc: "仅当需要 VS2019 v142 工具集时安装；与 VS2022 可共存。",
+    url: "https://aka.ms/vs/16/release/vs_community.exe",
+    file: "vs_community_2019.exe", kind: "exe",
+    check: "vswhere -version [16.0,17.0)"
+  },
+  {
+    id: "jdk21", name: "JDK 21 (Eclipse Temurin)", required: true, version: "21 LTS",
+    desc: "Gradle / Android Gradle Plugin 需要 JDK 21；解压后把 bin 加入 PATH。",
+    url: "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk",
+    file: "OpenJDK21U-jdk_x64_windows_hotspot.zip", kind: "zip",
+    extract: "C:\\HXEngineTools",
+    check: "java -version"
+  },
+  {
+    id: "android34", name: "Android SDK 34 命令行工具", required: true, version: "SDK 34",
+    desc: "解压到 C:\\android-sdk 后执行 sdkmanager 安装 platforms;android-34、build-tools;34.0.0、platform-tools。",
+    url: "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip",
+    file: "commandlinetools-win-11076708_latest.zip", kind: "zip",
+    extract: "C:\\android-sdk",
+    check: "%ANDROID_HOME%\\platforms\\android-34"
+  },
+  {
+    id: "ndk27c", name: "Android NDK r27c", required: true, version: "r27c",
+    desc: "解压到 C:\\android-ndk-r27c；如使用模板预编译运行时，此项可选。",
+    url: "https://dl.google.com/android/repository/android-ndk-r27c-windows.zip",
+    file: "android-ndk-r27c-windows.zip", kind: "zip",
+    extract: "C:\\",
+    check: "C:\\android-ndk-r27c\\source.properties"
+  },
+  {
+    id: "gradle87", name: "Gradle 8.7", required: true, version: "8.7",
+    desc: "解压后把 gradle-8.7\\bin 加入 PATH；或把完整路径填到编辑器工具链设置。",
+    url: "https://services.gradle.org/distributions/gradle-8.7-bin.zip",
+    file: "gradle-8.7-bin.zip", kind: "zip",
+    extract: "C:\\HXEngineTools",
+    check: "gradle -v"
+  },
+  {
+    id: "wix314", name: "WiX Toolset 3.14.1", required: true, version: "3.14.1",
+    desc: "生成运行时 MSI / 资源包 MSI；解压到 C:\\HXEngineTools\\WiX Toolset v3.14。",
+    url: "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip",
+    file: "wix314-binaries.zip", kind: "zip",
+    extract: "C:\\HXEngineTools\\WiX Toolset v3.14",
+    check: "candle.exe"
+  },
+  {
+    id: "sevenzip", name: "7-Zip 26.02 x64", required: true, version: "26.02",
+    desc: "资源包 main*.obb 的生成与运行时挂载；安装后 7z.exe 通常在 C:\\Program Files\\7-Zip。",
+    url: "https://github.com/ip7z/7zip/releases/download/26.02/7z2602-x64.exe",
+    file: "7z2602-x64.exe", kind: "exe",
+    check: "C:\\Program Files\\7-Zip\\7z.exe"
+  },
+  {
+    id: "cmake", name: "CMake 3.29.6", required: false, version: "3.29.6",
+    desc: "完整源码构建可选；安装版 Android 模板不要求 CMake。",
+    url: "https://github.com/Kitware/CMake/releases/download/v3.29.6/cmake-3.29.6-windows-x86_64.zip",
+    file: "cmake-3.29.6-windows-x86_64.zip", kind: "zip",
+    extract: "C:\\HXEngineTools",
+    check: "cmake --version"
+  },
+  {
+    id: "vulkan", name: "Vulkan SDK (LunarG)", required: false, version: "latest",
+    desc: "Windows 源码构建需要 Vulkan SDK 和 glslc；运行已有 exe 只依赖显卡驱动。",
+    url: "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe",
+    file: "vulkan-sdk.exe", kind: "exe",
+    check: "%VULKAN_SDK%"
+  }
+];
+
+const grid = document.getElementById("grid");
+const countEl = document.getElementById("count");
+
+function render() {
+  grid.innerHTML = "";
+  deps.forEach((d, i) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `
+      <div class="row">
+        <input type="checkbox" id="dep-${d.id}" ${d.required ? "checked" : ""}>
+        <div>
+          <label class="title" for="dep-${d.id}">${d.name}
+            <span class="badge ${d.required ? "req" : "opt"}">${d.required ? "推荐" : "可选"}</span>
+          </label>
+          <div class="desc">${d.desc}</div>
+        </div>
+      </div>
+      <div class="url">${d.url}</div>
+      <div class="cmd">检测：${d.check}${d.extract ? "\n解压到：" + d.extract : ""}</div>
+      <div class="actions">
+        <a class="btn" href="${d.url}" target="_blank" rel="noopener">打开发布页 / 直链</a>
+        <a class="btn ghost" href="${d.url}" download="${d.file}">直接下载</a>
+        <button class="ghost" data-copy="${d.url}">复制直链</button>
+      </div>`;
+    grid.appendChild(card);
+  });
+  grid.querySelectorAll("[data-copy]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = "已复制"; }
+      catch { window.prompt("复制直链", btn.dataset.copy); }
+    });
+  });
+  updateCount();
+}
+
+function selected() {
+  return deps.filter(d => document.getElementById("dep-" + d.id)?.checked);
+}
+function updateCount() {
+  countEl.textContent = `已勾选 ${selected().length} / ${deps.length}`;
+}
+document.addEventListener("change", e => {
+  if (e.target.matches("input[type=checkbox]")) updateCount();
+});
+document.getElementById("selectMissing").addEventListener("click", () => {
+  deps.forEach(d => { document.getElementById("dep-" + d.id).checked = d.required; });
+  updateCount();
+});
+document.getElementById("selectNone").addEventListener("click", () => {
+  deps.forEach(d => { document.getElementById("dep-" + d.id).checked = false; });
+  updateCount();
+});
+document.getElementById("downloadChecked").addEventListener("click", () => {
+  const list = selected();
+  if (!list.length) { alert("请先勾选要下载的组件。"); return; }
+  // Browser popup blockers may only allow the first; use delayed windows and the Python helper for all.
+  list.forEach((d, i) => setTimeout(() => window.open(d.url, "_blank", "noopener"), i * 450));
+});
+document.getElementById("copyLinks").addEventListener("click", async () => {
+  const text = selected().map(d => `${d.name}\n${d.url}\n${d.file}`).join("\n\n");
+  if (!text) { alert("请先勾选组件。"); return; }
+  try { await navigator.clipboard.writeText(text); alert("已复制勾选组件的官方直链。"); }
+  catch { window.prompt("复制直链", text); }
+});
+document.getElementById("openHelper").addEventListener("click", () => {
+  // On Windows, Python file association may open the helper directly; otherwise the file downloads.
+  window.location.href = "HXEngine-Dependency-Installer.py";
+});
+
+render();
+</script>
+</body>
+</html>

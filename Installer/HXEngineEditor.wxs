@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- ProductCode is fixed for 1.0.0. For a new release bump Version and
+       generate a new ProductCode; keep UpgradeCode stable for MajorUpgrade. -->
+  <Product Id="*"
+           Name="HXEngine 编辑器 1.0.0"
+           Language="2052"
+           Version="1.0.0"
+           Manufacturer="HXEngine"
+           UpgradeCode="{0FAFAD65-4162-40C1-A4E6-2A65AA0F98F2}">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             Platform="x64"
+             Description="HXEngine 编辑器 1.0.0"
+             Comments="HXEngine 纯 Vulkan 2D/3D 引擎编辑器" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已安装更新版本的 HXEngine 编辑器。" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Per-user installation: no administrator elevation required. -->
+    <Property Id="ALLUSERS" Value="2" />
+    <Property Id="MSIINSTALLPERUSER" Value="1" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPCONTACT" Value="HXEngine" />
+    <Property Id="ARPHELPTELEMETRY" Value="NO" />
+    <Property Id="ARPINSTALLLOCATION" Value="[INSTALLDIR]" />
+    <Property Id="ARPCOMMENTS" Value="HXEngine 纯 Vulkan 2D/3D 引擎编辑器" />
+    <Property Id="DisplayIcon" Value="[INSTALLDIR]HXEditor.exe,0" />
+
+    <!-- Resolve formatted ARP values at install time so Programs and Features
+         shows the real path and icon instead of the raw [INSTALLDIR] token. -->
+    <CustomAction Id="SetARPInstallLocation" Property="ARPINSTALLLOCATION" Value="[INSTALLDIR]" Execute="immediate" />
+    <CustomAction Id="SetDisplayIcon" Property="DisplayIcon" Value="[INSTALLDIR]HXEditor.exe,0" Execute="immediate" />
+    <InstallExecuteSequence>
+      <Custom Action="SetARPInstallLocation" After="CostFinalize">NOT Installed</Custom>
+      <Custom Action="SetDisplayIcon" After="CostFinalize">NOT Installed</Custom>
+    </InstallExecuteSequence>
+
+    <!-- HXEditor.exe carries the icon resource; using the exe keeps ICE50 happy. -->
+    <Icon Id="AppIcon" SourceFile="$(var.ExeDir)\HXEditor.exe" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="HXEngineFolder" Name="HXEngine">
+          <Directory Id="EditorFolder" Name="Editor">
+            <Directory Id="INSTALLDIR" Name="1.0.0">
+
+              <Component Id="EditorExeComponent" Guid="{87F0FBE5-FDB4-48DF-B31D-F86A03C98428}">
+                <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                  <RegistryValue Name="EditorExe" Type="integer" Value="1" KeyPath="yes" />
+                </RegistryKey>
+                <File Id="HXEditorExe" Source="$(var.ExeDir)\HXEditor.exe">
+                  <Shortcut Id="EditorStartMenuShortcut"
+                            Directory="ApplicationProgramsFolder"
+                            Name="HXEngine 编辑器 1.0.0"
+                            Description="HXEngine 编辑器 - 纯 Vulkan 2D/3D 引擎"
+                            WorkingDirectory="INSTALLDIR"
+                            Icon="AppIcon"
+                            Advertise="no" />
+                  <Shortcut Id="EditorDesktopShortcut"
+                            Directory="DesktopFolder"
+                            Name="HXEngine 编辑器 1.0.0"
+                            Description="HXEngine 编辑器 - 纯 Vulkan 2D/3D 引擎"
+                            WorkingDirectory="INSTALLDIR"
+                            Icon="AppIcon"
+                            Advertise="no" />
+                </File>
+                <RemoveFolder Id="RemoveINSTALLDIR" Directory="INSTALLDIR" On="uninstall" />
+                <RemoveFolder Id="RemoveEditorFolder" Directory="EditorFolder" On="uninstall" />
+                <RemoveFolder Id="RemoveHXEngineFolder" Directory="HXEngineFolder" On="uninstall" />
+                <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+              </Component>
+
+              <Component Id="RuntimeExeComponent" Guid="{455F07A0-CCE5-4548-89A8-5291A5CC7F9E}">
+                <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                  <RegistryValue Name="RuntimeExe" Type="integer" Value="1" KeyPath="yes" />
+                </RegistryKey>
+                <File Id="HXRuntimeExe" Source="$(var.ExeDir)\HXRuntime.exe">
+                  <Shortcut Id="RuntimeStartMenuShortcut"
+                            Directory="ApplicationProgramsFolder"
+                            Name="HXEngine 运行时 1.0.0"
+                            Description="HXEngine 运行时 - 独立游戏运行程序"
+                            WorkingDirectory="INSTALLDIR"
+                            Icon="AppIcon"
+                            Advertise="no" />
+                </File>
+              </Component>
+
+              <Directory Id="ConfigFolder" Name="Config">
+                <Component Id="ConfigComponent" Guid="{A64A1C05-C228-41B0-8ACB-AA8A58082BC7}" NeverOverwrite="yes">
+                  <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                    <RegistryValue Name="Config" Type="integer" Value="1" KeyPath="yes" />
+                  </RegistryKey>
+                  <File Id="ConfigIni" Source="$(var.ExeDir)\Config\HXEngine.ini" />
+                  <RemoveFolder Id="RemoveConfigFolder" Directory="ConfigFolder" On="uninstall" />
+                </Component>
+              </Directory>
+
+              <Component Id="ReadmeComponent" Guid="{C5AFB2EB-8824-47DC-9382-92261616A89A}">
+                <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                  <RegistryValue Name="Readme" Type="integer" Value="1" KeyPath="yes" />
+                </RegistryKey>
+                <File Id="ReadmeFile" Source="$(var.SourceRoot)\README.md" />
+              </Component>
+
+              <Directory Id="DocsFolder" Name="Docs">
+                <Component Id="DocsComponent" Guid="{1CB68B2E-95CA-4333-890D-4ABBBD9927E2}">
+                  <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                    <RegistryValue Name="Docs" Type="integer" Value="1" KeyPath="yes" />
+                  </RegistryKey>
+                  <File Id="ArchitectureDoc" Source="$(var.SourceRoot)\Docs\Architecture.md" />
+                  <File Id="SetupDoc" Source="$(var.SourceRoot)\Docs\Setup.md" />
+                  <RemoveFolder Id="RemoveDocsFolder" Directory="DocsFolder" On="uninstall" />
+                </Component>
+
+                <Directory Id="DocsImagesFolder" Name="Images">
+                  <Component Id="DocImagesComponent" Guid="{AD5F440E-B583-4CA2-977B-A6F0B3C84FDC}">
+                    <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                      <RegistryValue Name="DocImages" Type="integer" Value="1" KeyPath="yes" />
+                    </RegistryKey>
+                    <File Id="EditorImage" Source="$(var.SourceRoot)\Docs\Images\editor.png" />
+                    <File Id="RuntimeImage" Source="$(var.SourceRoot)\Docs\Images\runtime.png" />
+                    <File Id="AndroidImage" Source="$(var.SourceRoot)\Docs\Images\android.png" />
+                    <RemoveFolder Id="RemoveDocsImagesFolder" Directory="DocsImagesFolder" On="uninstall" />
+                  </Component>
+                </Directory>
+              </Directory>
+
+              <Directory Id="ToolsFolder" Name="Tools">
+                <Component Id="Tools7zComponent" Guid="{F2AD09ED-ADA7-4F3F-885D-905DFE7A8ED9}">
+                  <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                    <RegistryValue Name="Tools7z" Type="integer" Value="1" KeyPath="yes" />
+                  </RegistryKey>
+                  <File Id="Tools7z" Source="$(var.SourceRoot)\Tools\7z.exe" />
+                  <RemoveFolder Id="RemoveToolsFolder" Directory="ToolsFolder" On="uninstall" />
+                </Component>
+
+                <Component Id="ToolsScriptsComponent" Guid="{414A29AC-66F5-4769-856B-06F07825DCE6}">
+                  <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                    <RegistryValue Name="ToolsScripts" Type="integer" Value="1" KeyPath="yes" />
+                  </RegistryKey>
+                  <File Id="PackageRuntimeScript" Source="$(var.SourceRoot)\Tools\PackageRuntime.ps1" />
+                  <File Id="BuildPacksScript" Source="$(var.SourceRoot)\Tools\BuildResourcePacks.ps1" />
+                  <File Id="BuildWindowsScript" Source="$(var.SourceRoot)\Tools\BuildWindows.ps1" />
+                  <File Id="BuildAndroidScript" Source="$(var.SourceRoot)\Tools\BuildAndroid.ps1" />
+                  <File Id="AndroidTemplateZip" Source="$(var.SourceRoot)\Tools\AndroidTemplate.zip" />
+                  <File Id="BuildInstallerScript" Source="$(var.SourceRoot)\Tools\BuildInstaller.ps1" />
+                  <File Id="PackageScript" Source="$(var.SourceRoot)\Tools\Package.ps1" />
+                  <File Id="VulkanMatrixScript" Source="$(var.SourceRoot)\Tools\RunVulkanMatrix.ps1" />
+                </Component>
+
+                <Directory Id="ToolsDependencyFolder" Name="DependencyInstaller">
+                  <Component Id="ToolsDependencyComponent" Guid="{7A7D3F1E-5C2A-4E8A-9B61-3D1D7B2C9F44}">
+                    <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                      <RegistryValue Name="ToolsDependency" Type="integer" Value="1" KeyPath="yes" />
+                    </RegistryKey>
+                    <File Id="DependencyHtml" Source="$(var.SourceRoot)\Tools\DependencyInstaller\HXEngine-Dependencies.html" />
+                    <File Id="DependencyPython" Source="$(var.SourceRoot)\Tools\DependencyInstaller\HXEngine-Dependency-Installer.py" />
+                    <File Id="DependencyBat" Source="$(var.SourceRoot)\Tools\DependencyInstaller\Start-Dependency-Installer.bat" />
+                    <File Id="DependencyReadme" Source="$(var.SourceRoot)\Tools\DependencyInstaller\README.txt" />
+                    <RemoveFolder Id="RemoveToolsDependencyFolder" Directory="ToolsDependencyFolder" On="uninstall" />
+                  </Component>
+                </Directory>
+
+                <Directory Id="ToolsFfmpegFolder" Name="ffmpeg">
+                  <Directory Id="ToolsFfmpegBinFolder" Name="bin">
+                    <Component Id="ToolsFfmpegComponent" Guid="{770400F2-18E4-4CBF-A295-2A69EC7D5239}">
+                      <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                        <RegistryValue Name="ToolsFfmpeg" Type="integer" Value="1" KeyPath="yes" />
+                      </RegistryKey>
+                      <File Id="ToolsFfmpeg" Source="$(var.SourceRoot)\Tools\ffmpeg\bin\ffmpeg.exe" />
+                      <RemoveFolder Id="RemoveToolsFfmpegBinFolder" Directory="ToolsFfmpegBinFolder" On="uninstall" />
+                      <RemoveFolder Id="RemoveToolsFfmpegFolder" Directory="ToolsFfmpegFolder" On="uninstall" />
+                    </Component>
+                  </Directory>
+                </Directory>
+
+                <Directory Id="ToolsAssimpFolder" Name="assimp">
+                  <Component Id="ToolsAssimpComponent" Guid="{DDC1BE7C-0E2A-4AB0-A216-A405A8FA74C4}">
+                    <RegistryKey Root="HKCU" Key="Software\HXEngine\Editor\1.0.0">
+                      <RegistryValue Name="ToolsAssimp" Type="integer" Value="1" KeyPath="yes" />
+                    </RegistryKey>
+                    <File Id="ToolsAssimpDll" Source="$(var.SourceRoot)\Tools\assimp\Assimp64.dll" />
+                    <RemoveFolder Id="RemoveToolsAssimpFolder" Directory="ToolsAssimpFolder" On="uninstall" />
+                  </Component>
+                </Directory>
+              </Directory>
+
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="HXEngine" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Feature Id="ProductFeature" Title="HXEngine 编辑器" Level="1">
+      <ComponentRef Id="EditorExeComponent" />
+      <ComponentRef Id="RuntimeExeComponent" />
+      <ComponentRef Id="ConfigComponent" />
+      <ComponentRef Id="ReadmeComponent" />
+      <ComponentRef Id="DocsComponent" />
+      <ComponentRef Id="DocImagesComponent" />
+      <ComponentRef Id="Tools7zComponent" />
+      <ComponentRef Id="ToolsScriptsComponent" />
+      <ComponentRef Id="ToolsDependencyComponent" />
+      <ComponentRef Id="ToolsFfmpegComponent" />
+      <ComponentRef Id="ToolsAssimpComponent" />
+    </Feature>
+
+    <UIRef Id="WixUI_InstallDir" />
+  </Product>
+</Wix>

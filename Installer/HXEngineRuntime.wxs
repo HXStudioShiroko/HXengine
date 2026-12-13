@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- ProductCode is fixed for 1.0.0. For a new release bump Version and
+       generate a new ProductCode; keep UpgradeCode stable for MajorUpgrade. -->
+  <Product Id="*"
+           Name="HXEngine 运行时 1.0.0"
+           Language="2052"
+           Version="1.0.0"
+           Manufacturer="HXEngine"
+           UpgradeCode="{DBC1D19C-223F-431D-AD3B-43D9C3F8FF91}">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             Platform="x64"
+             Description="HXEngine 运行时 1.0.0"
+             Comments="HXEngine 游戏运行时（纯 Vulkan）" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已安装更新版本的 HXEngine 运行时。" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ALLUSERS" Value="2" />
+    <Property Id="MSIINSTALLPERUSER" Value="1" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPCONTACT" Value="HXEngine" />
+    <Property Id="ARPHELPTELEMETRY" Value="NO" />
+    <Property Id="ARPCOMMENTS" Value="HXEngine 游戏运行时" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.ExeDir)\HXRuntime.exe" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="HXEngineFolder" Name="HXEngine">
+          <Directory Id="RuntimeFolder" Name="Runtime">
+            <Directory Id="INSTALLDIR" Name="1.0.0">
+
+              <Component Id="RuntimeExeComponent" Guid="{2395FA86-517C-411C-9F68-1F84845710B6}">
+                <RegistryKey Root="HKCU" Key="Software\HXEngine\Runtime\1.0.0">
+                  <RegistryValue Name="RuntimeExe" Type="integer" Value="1" KeyPath="yes" />
+                </RegistryKey>
+                <File Id="HXRuntimeExe" Source="$(var.ExeDir)\HXRuntime.exe">
+                  <Shortcut Id="RuntimeStartMenuShortcut"
+                            Directory="ApplicationProgramsFolder"
+                            Name="HXEngine 游戏"
+                            Description="HXEngine 游戏运行时"
+                            WorkingDirectory="INSTALLDIR"
+                            Icon="AppIcon"
+                            Advertise="no" />
+                  <Shortcut Id="RuntimeDesktopShortcut"
+                            Directory="DesktopFolder"
+                            Name="HXEngine 游戏"
+                            Description="HXEngine 游戏运行时"
+                            WorkingDirectory="INSTALLDIR"
+                            Icon="AppIcon"
+                            Advertise="no" />
+                </File>
+                <RemoveFolder Id="RemoveINSTALLDIR" Directory="INSTALLDIR" On="uninstall" />
+                <RemoveFolder Id="RemoveRuntimeFolder" Directory="RuntimeFolder" On="uninstall" />
+                <RemoveFolder Id="RemoveHXEngineFolder" Directory="HXEngineFolder" On="uninstall" />
+                <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+              </Component>
+
+              <Directory Id="ConfigFolder" Name="Config">
+                <Component Id="ConfigComponent" Guid="{C4077134-7B9C-40B3-9B21-A90ED4B956CC}" NeverOverwrite="yes">
+                  <RegistryKey Root="HKCU" Key="Software\HXEngine\Runtime\1.0.0">
+                    <RegistryValue Name="Config" Type="integer" Value="1" KeyPath="yes" />
+                  </RegistryKey>
+                  <File Id="ConfigIni" Source="$(var.ExeDir)\Config\HXEngine.ini" />
+                  <RemoveFolder Id="RemoveConfigFolder" Directory="ConfigFolder" On="uninstall" />
+                </Component>
+
+                <?if $(var.HasScene) = "1" ?>
+                <Component Id="SceneComponent" Guid="{AA1BC348-320A-4C6B-A40E-FA6820E8EDFA}">
+                  <RegistryKey Root="HKCU" Key="Software\HXEngine\Runtime\1.0.0">
+                    <RegistryValue Name="Scene" Type="integer" Value="1" KeyPath="yes" />
+                  </RegistryKey>
+                  <File Id="SceneFile" Source="$(var.SceneFile)" />
+                </Component>
+                <?endif?>
+              </Directory>
+
+              <Component Id="ReadmeComponent" Guid="{5E1EB84C-F373-47F7-AFBF-548CC3D9DFDB}">
+                <RegistryKey Root="HKCU" Key="Software\HXEngine\Runtime\1.0.0">
+                  <RegistryValue Name="Readme" Type="integer" Value="1" KeyPath="yes" />
+                </RegistryKey>
+                <File Id="ReadmeFile" Source="$(var.SourceRoot)\README.md" />
+              </Component>
+
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="HXEngine" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Feature Id="RuntimeFeature" Title="HXEngine 游戏运行时" Level="1">
+      <ComponentRef Id="RuntimeExeComponent" />
+      <ComponentRef Id="ConfigComponent" />
+      <ComponentRef Id="ReadmeComponent" />
+      <?if $(var.HasScene) = "1" ?>
+      <ComponentRef Id="SceneComponent" />
+      <?endif?>
+      <?if $(var.HasPacks) = "1" ?>
+      <ComponentGroupRef Id="ResourcePacks" />
+      <?endif?>
+    </Feature>
+
+    <UIRef Id="WixUI_InstallDir" />
+  </Product>
+</Wix>

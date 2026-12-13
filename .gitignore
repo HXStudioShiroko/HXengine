@@ -1,0 +1,41 @@
+# Build outputs
+Build/
+Dist/
+out/
+*.log
+*.wixpdb
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.VC.opendb
+
+# Android / Gradle
+Platform/Android/.gradle/
+Platform/Android/app/build/
+Platform/Android/app/.cxx/
+Platform/Android/build/
+Platform/Android/local.properties
+Platform/Android/app/src/main/assets/
+Platform/Android/app/src/main/jniLibs/
+
+# Dependency payloads that are installed separately
+Tools/ffmpeg/
+Tools/AndroidTemplate/
+
+# Runtime caches and packages
+Cache/
+Assets/Cache/
+*.obb
+*.msi
+*.apk
+
+# Screenshots / local artifacts
+*.bmp
+*.png
+!Docs/Images/*.png
+!Installer/Assets/*.png
