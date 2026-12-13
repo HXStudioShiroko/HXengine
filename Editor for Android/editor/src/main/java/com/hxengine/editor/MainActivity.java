@@ -201,6 +201,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             log("场景已保存");
         }));
         bar.addView(smallButton("项目", v -> showProjectSettings()));
+        bar.addView(smallButton("Shader", v -> editShaderSource()));
         bar.addView(smallButton("构建 APK", v -> buildApk()));
         bar.addView(smallButton("组件", v -> showToolchainDialog()));
         bar.addView(smallButton("导入", v -> openImportBrowser()));
@@ -566,6 +567,65 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 .show();
     }
 
+    private void editShaderSource() {
+        File shaderDir = new File(projectDir, "Assets/Shaders");
+        if (!shaderDir.exists()) shaderDir.mkdirs();
+        File source = new File(shaderDir, "scene.frag");
+        String text;
+        try {
+            text = source.isFile()
+                    ? new String(java.nio.file.Files.readAllBytes(source.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8)
+                    : "#version 450\n" +
+                    "layout(set=0,binding=0) uniform FrameUniforms {\n" +
+                    "  mat4 viewProjection; vec4 lightDirection; vec4 cameraPosition;\n" +
+                    "} frame;\n" +
+                    "layout(set=1,binding=0) uniform sampler2D albedo;\n" +
+                    "layout(location=0) in vec3 vNormal;\n" +
+                    "layout(location=1) in vec3 vWorldPosition;\n" +
+                    "layout(location=2) in vec4 vColor;\n" +
+                    "layout(location=3) in vec2 vUV;\n" +
+                    "layout(location=0) out vec4 outColor;\n" +
+                    "void main(){\n" +
+                    "  vec3 n=normalize(vNormal);\n" +
+                    "  float d=max(dot(n,normalize(-frame.lightDirection.xyz)),0.0);\n" +
+                    "  vec4 t=texture(albedo,vUV);\n" +
+                    "  outColor=vec4(vColor.rgb*t.rgb*(0.25+0.75*d), vColor.a*t.a);\n" +
+                    "}\n";
+        } catch (Exception ignored) {
+            text = "#version 450\n";
+        }
+        EditText editor = new EditText(this);
+        editor.setText(text);
+        editor.setTextColor(TEXT);
+        editor.setTextSize(10);
+        editor.setTypeface(Typeface.MONOSPACE);
+        editor.setMinLines(16);
+        editor.setGravity(Gravity.TOP | Gravity.START);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(editor);
+        new AlertDialog.Builder(this)
+                .setTitle("GLSL 片元源码（scene.frag）")
+                .setView(scroll)
+                .setPositiveButton("保存源码", (dialog, which) -> {
+                    try {
+                        java.nio.file.Files.write(source.toPath(),
+                                editor.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        log("GLSL 源码已保存：" + source.getAbsolutePath());
+                        log("Android 不运行 glslc；请导入预编译 scene.spv 后应用到场景");
+                        refreshAssets();
+                    } catch (Exception error) {
+                        log("GLSL 保存失败：" + error);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .setNeutralButton("导入 .frag", (dialog, which) -> {
+                    Intent intent = new Intent(this, FileBrowserActivity.class);
+                    intent.putExtra(FileBrowserActivity.EXTRA_START, projectDir.getAbsolutePath());
+                    startActivityForResult(intent, REQUEST_IMPORT);
+                })
+                .show();
+    }
     private void showProjectSettings() {
         File projectFile = new File(projectDir, "main.hxproj");
         Map<String, String> values = new LinkedHashMap<>();
