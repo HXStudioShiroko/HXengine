@@ -546,6 +546,10 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         String path = data.getStringExtra(FileBrowserActivity.EXTRA_PATH);
         if (path == null) return;
         File source = new File(path);
+        if (source.getName().toLowerCase(Locale.US).endsWith(".pmx")) {
+            importPmx(source);
+            return;
+        }
         boolean shader = source.getName().toLowerCase(Locale.US).endsWith(".spv")
                 || source.getName().toLowerCase(Locale.US).endsWith(".frag");
         File directory = new File(projectDir, shader ? "Assets/Shaders" : "Assets/Imported");
@@ -581,6 +585,40 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             log("导入失败：" + error);
             Toast.makeText(this, "导入失败：" + error, Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void importPmx(File source) {
+        AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle("导入 PMX")
+                .setMessage("解析 PMX 并生成静态 OBJ…")
+                .setCancelable(false)
+                .create();
+        progress.show();
+        new Thread(() -> {
+            try {
+                PmxConverter.Result result = PmxConverter.convert(source, projectDir);
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    if (surface != null && result.objRelative != null) {
+                        if (selected < 0) selected = surface.addCube();
+                        surface.setModel(selected, result.objRelative);
+                        if (result.textureRelative != null && !result.textureRelative.isEmpty()) {
+                            surface.setTexture(selected, result.textureRelative);
+                        }
+                    }
+                    log("PMX 已转换：" + result.objRelative);
+                    refreshAssets();
+                    refreshInfo();
+                    Toast.makeText(this, "PMX 已转换为 OBJ 并应用", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    log("PMX 导入失败：" + error);
+                    Toast.makeText(this, "PMX 导入失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "HXPmxImport").start();
     }
 
     private static void copyFile(File source, File target) throws Exception {
