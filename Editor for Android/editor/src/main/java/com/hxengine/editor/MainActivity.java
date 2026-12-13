@@ -198,6 +198,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         bar.addView(smallButton("旋转", v -> { dragMode = 2; log("拖动模式：旋转"); }));
         bar.addView(smallButton("抬笔", v -> { dragMode = 3; brushMode = 0; log("地形：抬高笔刷"); }));
         bar.addView(smallButton("压笔", v -> { dragMode = 3; brushMode = 1; log("地形：压低笔刷"); }));
+        bar.addView(smallButton("平滑", v -> { dragMode = 3; brushMode = 2; log("地形：平滑笔刷"); }));
         scroll.addView(bar);
         return scroll;
     }
@@ -618,7 +619,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 + "【触屏】\n"
                 + "点击视口：拾取对象。\n"
                 + "长按对象后拖动：按“移动 / 高度 / 旋转”模式编辑。\n"
-                + "选择“抬笔/压笔”后长按地形：雕刻高度。\n"
+                + "选择“抬笔/压笔/平滑”后长按地形：雕刻高度。\n"
                 + "单指拖动空白处：旋转视角。\n"
                 + "双指缩放：前后移动视角。\n\n"
                 + "【文件导入】\n"
