@@ -54,6 +54,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     private static final int MUTED = Color.rgb(148, 160, 178);
     private static final int ACCENT = Color.rgb(240, 166, 90);
     private static final int REQUEST_IMPORT = 2001;
+    private static final int REQUEST_CUTSCENE_VIDEO = 2002;
 
     private LinearLayout root;
     private EditorSurface surface;
@@ -71,6 +72,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     private TextView sceneLabel;
     private EditText nameField;
     private EditText posX, posY, posZ, rotX, rotY, rotZ, scaleX, scaleY, scaleZ;
+    private EditText animationTimeField, cutsceneTimeField;
     private CheckBox collisionBox, physicsBox, scene2DBox, gravityBox, cameraPhysicsBox;
     private String nativeLog = "";
     private final List<String> sceneNames = new ArrayList<>();
@@ -292,8 +294,16 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         LinearLayout animationActions = new LinearLayout(this);
         animationActions.setOrientation(LinearLayout.HORIZONTAL);
         animationActions.addView(smallButton("+ 动画", v -> addAnimation()));
-        animationActions.addView(smallButton("+ 关键帧", v -> addAnimationKey()));
         inspectorBody.addView(animationActions);
+        animationTimeField = numberField("1.0");
+        inspectorBody.addView(tinyLabel("关键帧时间（秒）"));
+        inspectorBody.addView(animationTimeField);
+        LinearLayout keyActions = new LinearLayout(this);
+        keyActions.setOrientation(LinearLayout.HORIZONTAL);
+        keyActions.addView(smallButton("+位", v -> addAnimationKey(0)));
+        keyActions.addView(smallButton("+旋", v -> addAnimationKey(1)));
+        keyActions.addView(smallButton("+缩", v -> addAnimationKey(2)));
+        inspectorBody.addView(keyActions);
         animationList = new LinearLayout(this);
         animationList.setOrientation(LinearLayout.VERTICAL);
         inspectorBody.addView(animationList);
@@ -302,9 +312,16 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         LinearLayout cutsceneActions = new LinearLayout(this);
         cutsceneActions.setOrientation(LinearLayout.HORIZONTAL);
         cutsceneActions.addView(smallButton("+ 过场", v -> addCutscene()));
-        cutsceneActions.addView(smallButton("+ 镜头", v -> addCutsceneKey()));
         cutsceneActions.addView(smallButton("设为开场", v -> assignCutscene()));
         inspectorBody.addView(cutsceneActions);
+        cutsceneTimeField = numberField("1.0");
+        inspectorBody.addView(tinyLabel("镜头时间（秒）"));
+        inspectorBody.addView(cutsceneTimeField);
+        LinearLayout cutsceneActions2 = new LinearLayout(this);
+        cutsceneActions2.setOrientation(LinearLayout.HORIZONTAL);
+        cutsceneActions2.addView(smallButton("+ 镜头", v -> addCutsceneKey()));
+        cutsceneActions2.addView(smallButton("视频…", v -> pickCutsceneVideo()));
+        inspectorBody.addView(cutsceneActions2);
         cutsceneList = new LinearLayout(this);
         cutsceneList.setOrientation(LinearLayout.VERTICAL);
         inspectorBody.addView(cutsceneList);
@@ -542,6 +559,28 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_CUTSCENE_VIDEO) {
+            if (resultCode != RESULT_OK || data == null) return;
+            String path = data.getStringExtra(FileBrowserActivity.EXTRA_PATH);
+            if (path == null) return;
+            File source = new File(path);
+            File directory = new File(projectDir, "Assets/Videos");
+            if (!directory.exists()) directory.mkdirs();
+            File target = new File(directory, source.getName());
+            try {
+                copyFile(source, target);
+                String relative = "Assets/Videos/" + target.getName();
+                if (surface != null) {
+                    surface.runWhenReady(() -> surface.setCutsceneVideo(selectedCutscene, relative));
+                }
+                log("过场视频已设置：" + relative);
+                refreshAssets();
+                refreshInfo();
+            } catch (Exception error) {
+                log("过场视频设置失败：" + error);
+            }
+            return;
+        }
         if (requestCode != REQUEST_IMPORT || resultCode != RESULT_OK || data == null) return;
         String path = data.getStringExtra(FileBrowserActivity.EXTRA_PATH);
         if (path == null) return;
@@ -747,7 +786,7 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 .show();
     }
 
-    private void addAnimationKey() {
+    private void addAnimationKey(int target) {
         if (surface == null || selectedAnimation < 0) {
             toast("请先创建/选择动画");
             return;
@@ -756,11 +795,14 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             toast("请先选中对象");
             return;
         }
-        surface.addAnimationKey(selectedAnimation, 0, 0.0f);
-        surface.addAnimationKey(selectedAnimation, 1, 0.0f);
-        surface.addAnimationKey(selectedAnimation, 2, 0.0f);
-        log("已添加关键帧：位置/旋转/缩放 @0s");
+        float time = parseFloat(animationTimeField, 1.0f);
+        surface.addAnimationKey(selectedAnimation, target, time);
+        log("已添加关键帧：" + targetName(target) + " @" + time + "s");
         refreshInfo();
+    }
+
+    private String targetName(int target) {
+        return target == 0 ? "位置" : (target == 1 ? "旋转" : "缩放");
     }
 
     private void addCutscene() {
@@ -784,9 +826,21 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             toast("请先创建/选择过场");
             return;
         }
-        surface.addCutsceneKey(selectedCutscene, 1.0f);
-        log("添加镜头关键帧 @1s");
+        float time = parseFloat(cutsceneTimeField, 1.0f);
+        surface.addCutsceneKey(selectedCutscene, time);
+        log("添加镜头关键帧 @" + time + "s");
         refreshInfo();
+    }
+
+    private void pickCutsceneVideo() {
+        if (surface == null || selectedCutscene < 0) {
+            toast("请先创建/选择过场");
+            return;
+        }
+        Intent intent = new Intent(this, FileBrowserActivity.class);
+        intent.putExtra(FileBrowserActivity.EXTRA_START,
+                Environment.getExternalStorageDirectory().getAbsolutePath());
+        startActivityForResult(intent, REQUEST_CUTSCENE_VIDEO);
     }
 
     private void assignCutscene() {
