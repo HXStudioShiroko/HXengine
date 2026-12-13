@@ -54,7 +54,12 @@ private:
         std::unique_ptr<Mesh> GpuMesh;
         int CurrentFrame = -1;
     };
+    struct TerrainRuntime {
+        Mesh GpuMesh;
+        uint64_t Revision = 0;
+    };
     SkeletalRuntime* GetSkeletal(const std::string& assetPath);
+    bool BuildTerrainMesh(VulkanContext& context, const Entity& entity, TerrainRuntime& runtime);
     void DestroyAssetCaches();
 
     VulkanContext* m_context = nullptr;
@@ -77,6 +82,7 @@ private:
     std::unordered_map<const Texture2D*, VkDescriptorSet> m_textureSets;
     std::unordered_map<std::string, std::unique_ptr<Mesh>> m_meshes;
     std::unordered_map<std::string, std::unique_ptr<SkeletalRuntime>> m_skeletals;
+    std::unordered_map<const Entity*, std::unique_ptr<TerrainRuntime>> m_terrains;
     std::unordered_map<std::string, std::unique_ptr<SpineInstance>> m_spineInstances;
     SpineRenderer m_spineRenderer;
     std::string m_assetRoot;

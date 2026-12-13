@@ -12,7 +12,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 9;
+constexpr uint32_t kSceneVersion = 10;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -330,7 +330,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 9)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 10)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -487,6 +487,24 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                 if (!reader.ReadString(entity.SpineAtlas)) return false;
                 if (!reader.ReadString(entity.SpineSkeleton)) return false;
             }
+            if (version >= 10) {
+                int32_t terrainEnabled = 0;
+                int32_t terrainResolution = 64;
+                uint32_t terrainHeightCount = 0;
+                if (!reader.Read(terrainEnabled)) return false;
+                if (!reader.Read(terrainResolution)) return false;
+                if (!reader.Read(entity.Terrain.Width)) return false;
+                if (!reader.Read(entity.Terrain.Depth)) return false;
+                if (!reader.Read(entity.Terrain.HeightScale)) return false;
+                if (!reader.Read(terrainHeightCount) || terrainHeightCount > 1000000) return false;
+                entity.Terrain.Enabled = terrainEnabled != 0;
+                entity.Terrain.Resolution = std::clamp(terrainResolution, 2, 256);
+                entity.Terrain.Heights.resize(terrainHeightCount);
+                for (uint32_t h = 0; h < terrainHeightCount; ++h) {
+                    if (!reader.Read(entity.Terrain.Heights[h])) return false;
+                }
+                entity.Terrain.Revision = 1;
+            }
             scene.Entities.push_back(std::move(entity));
         }
         loaded.push_back(std::move(scene));
@@ -580,6 +598,13 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             WriteValue(data, static_cast<int32_t>(entity.SpinePlaying ? 1 : 0));
             WriteString(data, entity.SpineAtlas);
             WriteString(data, entity.SpineSkeleton);
+            WriteValue(data, static_cast<int32_t>(entity.Terrain.Enabled ? 1 : 0));
+            WriteValue(data, entity.Terrain.Resolution);
+            WriteValue(data, entity.Terrain.Width);
+            WriteValue(data, entity.Terrain.Depth);
+            WriteValue(data, entity.Terrain.HeightScale);
+            WriteValue(data, static_cast<uint32_t>(entity.Terrain.Heights.size()));
+            for (float height : entity.Terrain.Heights) WriteValue(data, height);
         }
     }
 

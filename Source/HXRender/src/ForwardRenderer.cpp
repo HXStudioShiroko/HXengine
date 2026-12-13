@@ -12,6 +12,7 @@
 #include "HXShaders.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -301,8 +302,61 @@ ForwardRenderer::SkeletalRuntime* ForwardRenderer::GetSkeletal(const std::string
     return raw;
 }
 
+bool ForwardRenderer::BuildTerrainMesh(VulkanContext& context, const Entity& entity, TerrainRuntime& runtime) {
+    const TerrainData& terrain = entity.Terrain;
+    const int cells = std::clamp(terrain.Resolution, 2, 256);
+    const int row = cells + 1;
+    if (terrain.Heights.size() != static_cast<size_t>(row) * row) return false;
+    const float cellWidth = terrain.Width / static_cast<float>(cells);
+    const float cellDepth = terrain.Depth / static_cast<float>(cells);
+
+    std::vector<Vertex> vertices;
+    vertices.reserve(static_cast<size_t>(row) * row);
+    for (int z = 0; z < row; ++z) {
+        for (int x = 0; x < row; ++x) {
+            const int ix = std::clamp(x, 0, cells);
+            const int iz = std::clamp(z, 0, cells);
+            const float height = terrain.Heights[static_cast<size_t>(iz) * row + ix] * terrain.HeightScale;
+            const float left = terrain.Heights[static_cast<size_t>(iz) * row + std::max(0, ix - 1)];
+            const float right = terrain.Heights[static_cast<size_t>(iz) * row + std::min(cells, ix + 1)];
+            const float back = terrain.Heights[static_cast<size_t>(std::max(0, iz - 1)) * row + ix];
+            const float front = terrain.Heights[static_cast<size_t>(std::min(cells, iz + 1)) * row + ix];
+            const float dx = (right - left) * terrain.HeightScale / (2.0f * cellWidth);
+            const float dz = (front - back) * terrain.HeightScale / (2.0f * cellDepth);
+            Vertex vertex;
+            vertex.Position = Vec3{-terrain.Width * 0.5f + static_cast<float>(x) * cellWidth, height,
+                                   -terrain.Depth * 0.5f + static_cast<float>(z) * cellDepth};
+            vertex.Normal = Normalize(Vec3{-dx, 1.0f, -dz});
+            vertex.UV = Vec2{static_cast<float>(x) / cells, static_cast<float>(z) / cells};
+            vertices.push_back(vertex);
+        }
+    }
+
+    std::vector<uint32_t> indices;
+    indices.reserve(static_cast<size_t>(cells) * cells * 6);
+    for (int z = 0; z < cells; ++z) {
+        for (int x = 0; x < cells; ++x) {
+            const uint32_t i0 = static_cast<uint32_t>(z * row + x);
+            const uint32_t i1 = i0 + 1;
+            const uint32_t i2 = i0 + static_cast<uint32_t>(row);
+            const uint32_t i3 = i2 + 1;
+            indices.push_back(i0);
+            indices.push_back(i2);
+            indices.push_back(i1);
+            indices.push_back(i1);
+            indices.push_back(i2);
+            indices.push_back(i3);
+        }
+    }
+    if (!runtime.GpuMesh.CreateFromVertices(context, vertices, indices)) return false;
+    runtime.Revision = terrain.Revision;
+    HX_LOG_INFO("地形网格已更新：%d x %d 单元，%u 顶点", cells, cells, static_cast<unsigned>(vertices.size()));
+    return true;
+}
+
 void ForwardRenderer::DestroyAssetCaches() {
     if (!m_context) return;
+    m_terrains.clear();
     m_spineInstances.clear();
     m_skeletals.clear();
     m_meshes.clear();
@@ -514,6 +568,30 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
     }
     for (const Entity* entityPtr : drawOrder) {
         const Entity& entity = *entityPtr;
+        if (entity.Terrain.Enabled) {
+            auto& runtimePtr = m_terrains[&entity];
+            if (!runtimePtr) runtimePtr = std::make_unique<TerrainRuntime>();
+            TerrainRuntime& runtime = *runtimePtr;
+            if (runtime.Revision != entity.Terrain.Revision && !BuildTerrainMesh(*m_context, entity, runtime)) {
+                continue;
+            }
+            if (runtime.GpuMesh.IsIndexed()) {
+                VkBuffer vertexBuffer = runtime.GpuMesh.VertexBuffer();
+                vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
+                vkCmdBindIndexBuffer(commandBuffer, runtime.GpuMesh.IndexBuffer(), 0, VK_INDEX_TYPE_UINT32);
+                Texture2D* texture = GetTexture(entity.TextureAsset);
+                VkDescriptorSet textureSet = GetTextureSet(texture);
+                vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1, 1,
+                                        &textureSet, 0, nullptr);
+                PushConstants push{entity.ModelMatrix(), entity.Color};
+                vkCmdPushConstants(commandBuffer, m_pipelineLayout,
+                                   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push),
+                                   &push);
+                vkCmdDrawIndexed(commandBuffer, runtime.GpuMesh.IndexCount(), 1, 0, 0, 0);
+                ++m_lastDrawCalls;
+            }
+            continue;
+        }
         if (scene.Is2D && !entity.SpineAsset.empty()) {
             std::string folder = entity.SpineAsset;
             std::string atlasPath = entity.SpineAtlas;

@@ -61,6 +61,11 @@ private:
     void NewDemoScenes();
     void SwitchScene(int index);
     void AddCube();
+    void AddTerrain();
+    void ResetTerrainHeights(Entity& entity);
+    bool RaycastTerrain(const Entity& entity, const Vec3& origin, const Vec3& direction, Vec3& hit) const;
+    void ApplyTerrainBrush(Entity& entity, const Vec3& hit);
+    void HandleTerrainSculpt(float imageX, float imageY, float imageWidth, float imageHeight, bool hovered);
     void DeleteSelected();
     void ResetEditorCamera();
     void SetMouseCapture(bool capture);
@@ -168,6 +173,11 @@ private:
     int m_gizmoAxis = -1;
     int m_dragEntity = -1;
     bool m_gizmoDragging = false;
+    bool m_terrainSculpt = false;
+    bool m_terrainPainting = false;
+    int m_terrainBrushMode = 0; // 0 raise, 1 lower, 2 smooth
+    float m_terrainBrushRadius = 4.0f;
+    float m_terrainBrushStrength = 0.35f;
     float m_dragStartMouseX = 0.0f;
     float m_dragStartMouseY = 0.0f;
     float m_dragAxisDirX = 0.0f;

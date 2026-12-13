@@ -73,6 +73,37 @@ bool ProjectPoint(const Camera& camera, const Vec3& world, float imageX, float i
     return true;
 }
 
+int TerrainVertexIndex(const TerrainData& terrain, int x, int z) {
+    const int row = std::max(2, terrain.Resolution) + 1;
+    x = std::clamp(x, 0, row - 1);
+    z = std::clamp(z, 0, row - 1);
+    return z * row + x;
+}
+
+float SampleTerrainHeight(const TerrainData& terrain, float localX, float localZ) {
+    const int cells = std::max(2, terrain.Resolution);
+    const int row = cells + 1;
+    if (terrain.Heights.size() != static_cast<size_t>(row) * row) return 0.0f;
+    const float halfW = std::max(0.001f, terrain.Width * 0.5f);
+    const float halfD = std::max(0.001f, terrain.Depth * 0.5f);
+    if (localX < -halfW || localX > halfW || localZ < -halfD || localZ > halfD) return 0.0f;
+    const float fx = (localX + halfW) / (halfW * 2.0f) * cells;
+    const float fz = (localZ + halfD) / (halfD * 2.0f) * cells;
+    const int x0 = std::clamp(static_cast<int>(std::floor(fx)), 0, cells - 1);
+    const int z0 = std::clamp(static_cast<int>(std::floor(fz)), 0, cells - 1);
+    const int x1 = std::min(cells, x0 + 1);
+    const int z1 = std::min(cells, z0 + 1);
+    const float tx = fx - x0;
+    const float tz = fz - z0;
+    const float h00 = terrain.Heights[static_cast<size_t>(z0) * row + x0];
+    const float h10 = terrain.Heights[static_cast<size_t>(z0) * row + x1];
+    const float h01 = terrain.Heights[static_cast<size_t>(z1) * row + x0];
+    const float h11 = terrain.Heights[static_cast<size_t>(z1) * row + x1];
+    const float h0 = h00 + (h10 - h00) * tx;
+    const float h1 = h01 + (h11 - h01) * tx;
+    return (h0 + (h1 - h0) * tz) * terrain.HeightScale;
+}
+
 float DistancePointSegment(const ImVec2& point, const ImVec2& a, const ImVec2& b) {
     const float dx = b.x - a.x;
     const float dy = b.y - a.y;
@@ -499,6 +530,7 @@ void EditorApp::DrawMenuBar() {
 
     if (ImGui::BeginMenu("编辑")) {
         if (ImGui::MenuItem("添加方块")) AddCube();
+        if (ImGui::MenuItem("添加地形")) AddTerrain();
         if (ImGui::MenuItem("添加传送门")) {
             Scene& scene = m_context.Scenes.Current();
             Vec3 spawn = m_editorCamera.LookTarget() + m_editorCamera.Forward() * 3.0f;
@@ -667,6 +699,8 @@ void EditorApp::DrawHierarchy() {
     ImGui::Begin("层级");
 
     if (ImGui::Button("+ 方块")) AddCube();
+    ImGui::SameLine();
+    if (ImGui::Button("+ 地形")) AddTerrain();
     ImGui::SameLine();
     if (ImGui::Button("+ 传送门")) {
         Vec3 spawn = m_editorCamera.LookTarget() + m_editorCamera.Forward() * 3.0f;
@@ -1198,6 +1232,50 @@ void EditorApp::DrawInspector() {
             ImGui::TextDisabled("目录需含 .atlas + .skel/.json");
             ImGui::TreePop();
         }
+        if (ImGui::TreeNode("地形 Heightmap")) {
+            bool terrainEnabled = entity.Terrain.Enabled;
+            if (ImGui::Checkbox("启用地形", &terrainEnabled)) {
+                entity.Terrain.Enabled = terrainEnabled;
+                if (terrainEnabled && entity.Terrain.Heights.empty()) ResetTerrainHeights(entity);
+                m_sceneDirty = true;
+            }
+            if (entity.Terrain.Enabled) {
+                int resolution = entity.Terrain.Resolution;
+                if (ImGui::SliderInt("分辨率（单元）", &resolution, 8, 256)) {
+                    entity.Terrain.Resolution = resolution;
+                    ResetTerrainHeights(entity);
+                }
+                if (ImGui::DragFloat("宽度", &entity.Terrain.Width, 0.5f, 1.0f, 500.0f)) {
+                    ++entity.Terrain.Revision;
+                    m_sceneDirty = true;
+                }
+                if (ImGui::DragFloat("深度", &entity.Terrain.Depth, 0.5f, 1.0f, 500.0f)) {
+                    ++entity.Terrain.Revision;
+                    m_sceneDirty = true;
+                }
+                if (ImGui::DragFloat("高度缩放", &entity.Terrain.HeightScale, 0.05f, 0.1f, 100.0f)) {
+                    ++entity.Terrain.Revision;
+                    m_sceneDirty = true;
+                }
+                ImGui::SeparatorText("地形笔刷");
+                ImGui::Checkbox("启用地形笔刷", &m_terrainSculpt);
+                ImGui::Combo("笔刷模式", &m_terrainBrushMode, "抬高\0压低\0平滑\0");
+                ImGui::DragFloat("笔刷半径", &m_terrainBrushRadius, 0.1f, 0.5f, 100.0f);
+                ImGui::DragFloat("笔刷强度", &m_terrainBrushStrength, 0.01f, 0.01f, 2.0f);
+                if (ImGui::Button("重置高度")) ResetTerrainHeights(entity);
+                ImGui::SameLine();
+                ImGui::TextDisabled("按住左键在视口中绘制");
+                ImGui::TextDisabled("顶点：%d x %d，当前高度范围 %.2f ~ %.2f", entity.Terrain.Resolution + 1,
+                                    entity.Terrain.Resolution + 1,
+                                    entity.Terrain.Heights.empty()
+                                        ? 0.0f
+                                        : *std::min_element(entity.Terrain.Heights.begin(), entity.Terrain.Heights.end()),
+                                    entity.Terrain.Heights.empty()
+                                        ? 0.0f
+                                        : *std::max_element(entity.Terrain.Heights.begin(), entity.Terrain.Heights.end()));
+            }
+            ImGui::TreePop();
+        }
         ImGui::SeparatorText("物理");
         if (ImGui::Checkbox("物理效果（动态）", &entity.Physics)) m_sceneDirty = true;
         if (ImGui::Checkbox("使用重力", &entity.UseGravity)) m_sceneDirty = true;
@@ -1471,6 +1549,8 @@ void EditorApp::DrawViewport() {
     }
     ImGui::SameLine();
     if (ImGui::Button("+ 方块")) AddCube();
+    ImGui::SameLine();
+    if (ImGui::Button("+ 地形")) AddTerrain();
 
     ImGui::Separator();
     const ImVec4 activeColor(0.95f, 0.55f, 0.20f, 1.0f);
@@ -1519,11 +1599,18 @@ void EditorApp::DrawViewport() {
             m_editorCamera.OrthoHeight = std::max(0.5f, viewportScene.OrthoHeight);
             if (!m_editorCamera.Free) m_editorCamera.SetFree({0.0f, 0.0f, 10.0f}, {0.0f, 0.0f, 0.0f});
         }
-        DrawGizmoAndPick(imagePosition.x, imagePosition.y, static_cast<float>(m_viewportWidth),
-                         static_cast<float>(m_viewportHeight));
+        HandleTerrainSculpt(imagePosition.x, imagePosition.y, static_cast<float>(m_viewportWidth),
+                            static_cast<float>(m_viewportHeight), hovered);
+        const bool sculptingSelectedTerrain =
+            m_terrainSculpt && m_selected >= 0 && m_selected < static_cast<int>(viewportScene.Entities.size()) &&
+            viewportScene.Entities[static_cast<size_t>(m_selected)].Terrain.Enabled;
+        if (!sculptingSelectedTerrain) {
+            DrawGizmoAndPick(imagePosition.x, imagePosition.y, static_cast<float>(m_viewportWidth),
+                             static_cast<float>(m_viewportHeight));
+        }
 
         const ImGuiIO& io = ImGui::GetIO();
-        if (hovered && !m_gizmoDragging) {
+        if (hovered && !m_gizmoDragging && !m_terrainPainting) {
             if (m_mouseCaptured) {
                 if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) {
                     if (viewportScene.Is2D) m_editorCamera.Pan(io.MouseDelta.x, io.MouseDelta.y);
@@ -1604,6 +1691,17 @@ int EditorApp::PickEntity(float mouseX, float mouseY, float imageX, float imageY
     int bestIndex = -1;
     for (int i = 0; i < static_cast<int>(scene.Entities.size()); ++i) {
         const Entity& entity = scene.Entities[i];
+        if (entity.Terrain.Enabled) {
+            Vec3 hit{};
+            if (RaycastTerrain(entity, origin, direction, hit)) {
+                const float t = Length(hit - origin);
+                if (t < bestT) {
+                    bestT = t;
+                    bestIndex = i;
+                }
+            }
+            continue;
+        }
         const Vec3 oc = entity.Position - origin;
         const float tca = Dot(oc, direction);
         if (tca < 0.0f) continue;
@@ -1945,6 +2043,141 @@ void EditorApp::AddCube() {
     m_selected = scene.AddCube("方块", position);
     m_sceneDirty = true;
     HX_LOG_INFO("已在场景“%s”中添加方块。", scene.Name.c_str());
+}
+
+void EditorApp::ResetTerrainHeights(Entity& entity) {
+    entity.Terrain.Resolution = std::clamp(entity.Terrain.Resolution, 2, 256);
+    const int row = entity.Terrain.Resolution + 1;
+    entity.Terrain.Heights.assign(static_cast<size_t>(row) * row, 0.0f);
+    ++entity.Terrain.Revision;
+    m_sceneDirty = true;
+}
+
+void EditorApp::AddTerrain() {
+    Scene& scene = m_context.Scenes.Current();
+    Entity terrain;
+    terrain.Name = "地形";
+    terrain.Position = {0.0f, 0.0f, 0.0f};
+    terrain.Color = {0.42f, 0.46f, 0.38f, 1.0f};
+    terrain.Terrain.Enabled = true;
+    terrain.Terrain.Resolution = 64;
+    terrain.Terrain.Width = 40.0f;
+    terrain.Terrain.Depth = 40.0f;
+    terrain.Terrain.HeightScale = 4.0f;
+    const int row = terrain.Terrain.Resolution + 1;
+    terrain.Terrain.Heights.assign(static_cast<size_t>(row) * row, 0.0f);
+    terrain.Terrain.Revision = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    scene.Entities.push_back(std::move(terrain));
+    m_selected = static_cast<int>(scene.Entities.size()) - 1;
+    m_terrainSculpt = true;
+    m_sceneDirty = true;
+    HX_LOG_INFO("已在场景“%s”中添加地形。", scene.Name.c_str());
+}
+
+bool EditorApp::RaycastTerrain(const Entity& entity, const Vec3& origin, const Vec3& direction,
+                               Vec3& hit) const {
+    if (!entity.Terrain.Enabled || entity.Terrain.Heights.empty()) return false;
+    const float scaleX = std::abs(entity.Scale.x) < 1e-4f ? 1.0f : entity.Scale.x;
+    const float scaleY = std::abs(entity.Scale.y) < 1e-4f ? 1.0f : entity.Scale.y;
+    const float scaleZ = std::abs(entity.Scale.z) < 1e-4f ? 1.0f : entity.Scale.z;
+    const float halfW = entity.Terrain.Width * 0.5f * std::abs(scaleX);
+    const float halfD = entity.Terrain.Depth * 0.5f * std::abs(scaleZ);
+    const float minY = entity.Position.y - entity.Terrain.HeightScale * 2.0f;
+    const float maxY = entity.Position.y + entity.Terrain.HeightScale * 2.0f;
+    const float step = 0.08f;
+    for (float t = 0.1f; t < 300.0f; t += step) {
+        const Vec3 p = origin + direction * t;
+        if (p.x < entity.Position.x - halfW || p.x > entity.Position.x + halfW ||
+            p.z < entity.Position.z - halfD || p.z > entity.Position.z + halfD ||
+            p.y < minY || p.y > maxY) {
+            continue;
+        }
+        const float localX = (p.x - entity.Position.x) / scaleX;
+        const float localZ = (p.z - entity.Position.z) / scaleZ;
+        const float terrainY = entity.Position.y + SampleTerrainHeight(entity.Terrain, localX, localZ) * scaleY;
+        if (p.y <= terrainY) {
+            hit = {p.x, terrainY, p.z};
+            return true;
+        }
+    }
+    return false;
+}
+
+void EditorApp::ApplyTerrainBrush(Entity& entity, const Vec3& hit) {
+    TerrainData& terrain = entity.Terrain;
+    const int cells = std::max(2, terrain.Resolution);
+    const int row = cells + 1;
+    if (terrain.Heights.size() != static_cast<size_t>(row) * row) return;
+    const float scaleX = std::abs(entity.Scale.x) < 1e-4f ? 1.0f : entity.Scale.x;
+    const float scaleZ = std::abs(entity.Scale.z) < 1e-4f ? 1.0f : entity.Scale.z;
+    const float localX = (hit.x - entity.Position.x) / scaleX;
+    const float localZ = (hit.z - entity.Position.z) / scaleZ;
+    const float radius = std::max(0.1f, m_terrainBrushRadius);
+    const float cellW = terrain.Width / static_cast<float>(cells);
+    const float cellD = terrain.Depth / static_cast<float>(cells);
+    const int minX = std::clamp(static_cast<int>(std::floor((localX - radius) / cellW + cells * 0.5f)), 0, cells);
+    const int maxX = std::clamp(static_cast<int>(std::ceil((localX + radius) / cellW + cells * 0.5f)), 0, cells);
+    const int minZ = std::clamp(static_cast<int>(std::floor((localZ - radius) / cellD + cells * 0.5f)), 0, cells);
+    const int maxZ = std::clamp(static_cast<int>(std::ceil((localZ + radius) / cellD + cells * 0.5f)), 0, cells);
+    for (int z = minZ; z <= maxZ; ++z) {
+        for (int x = minX; x <= maxX; ++x) {
+            const float wx = (static_cast<float>(x) - cells * 0.5f) * cellW;
+            const float wz = (static_cast<float>(z) - cells * 0.5f) * cellD;
+            const float distance = std::sqrt((wx - localX) * (wx - localX) + (wz - localZ) * (wz - localZ));
+            if (distance > radius) continue;
+            const float falloff = 1.0f - distance / radius;
+            const float weight = falloff * falloff;
+            const int index = z * row + x;
+            if (m_terrainBrushMode == 0) {
+                terrain.Heights[index] += m_terrainBrushStrength * 0.02f * weight;
+            } else if (m_terrainBrushMode == 1) {
+                terrain.Heights[index] -= m_terrainBrushStrength * 0.02f * weight;
+            } else {
+                float sum = 0.0f;
+                int count = 0;
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        sum += terrain.Heights[TerrainVertexIndex(terrain, x + dx, z + dz)];
+                        ++count;
+                    }
+                }
+                terrain.Heights[index] += ((sum / count) - terrain.Heights[index]) * m_terrainBrushStrength * weight;
+            }
+            terrain.Heights[index] = std::clamp(terrain.Heights[index], -2.0f, 2.0f);
+        }
+    }
+    ++terrain.Revision;
+    m_sceneDirty = true;
+}
+
+void EditorApp::HandleTerrainSculpt(float imageX, float imageY, float imageWidth, float imageHeight, bool hovered) {
+    m_terrainPainting = false;
+    if (!m_terrainSculpt || m_selected < 0 || !hovered) return;
+    Scene& scene = m_context.Scenes.Current();
+    if (m_selected >= static_cast<int>(scene.Entities.size())) return;
+    Entity& entity = scene.Entities[static_cast<size_t>(m_selected)];
+    if (!entity.Terrain.Enabled) return;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
+    const float localX = mouse.x - imageX;
+    const float localY = mouse.y - imageY;
+    if (localX < 0.0f || localY < 0.0f || localX > imageWidth || localY > imageHeight) return;
+    const float ndcX = (localX / imageWidth) * 2.0f - 1.0f;
+    const float ndcY = (localY / imageHeight) * 2.0f - 1.0f;
+    const Vec3 origin = m_editorCamera.Position();
+    const Vec3 forward = m_editorCamera.Forward();
+    Vec3 right = Normalize(Cross(forward, Vec3{0.0f, 1.0f, 0.0f}));
+    if (Length(right) < 1e-5f) right = Vec3{1.0f, 0.0f, 0.0f};
+    const Vec3 up = Cross(right, forward);
+    const float tanHalf = std::tan(Radians(m_editorCamera.FovYDegrees) * 0.5f);
+    const Vec3 direction = Normalize(forward + right * (ndcX * tanHalf * m_editorCamera.Aspect) -
+                                     up * (ndcY * tanHalf));
+    Vec3 hit;
+    if (RaycastTerrain(entity, origin, direction, hit)) {
+        ApplyTerrainBrush(entity, hit);
+        m_terrainPainting = true;
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    }
 }
 
 void EditorApp::DeleteSelected() {

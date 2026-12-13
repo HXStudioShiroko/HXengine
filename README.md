@@ -12,6 +12,8 @@
 
 ![Hello Cube](Docs/Images/sample.png)
 
+![地形 Heightmap](Docs/Images/terrain.png)
+
 ---
 
 ## 目录
@@ -354,7 +356,7 @@ powershell -ExecutionPolicy Bypass -File Tools/BuildWindows.ps1
 4. 运行时按 `FrameTime` 循环播放；
 5. 图片实体同样支持 Layer、缩放、点击、过场。
 
-### 6.3 Spine 4.2
+### 6.3 地形 Heightmap\n\n- 编辑器菜单 **编辑 → 添加地形** 或层级 **+ 地形**\n- 地形实体在检查器中可设置：\n  - 分辨率（8–256 单元）\n  - 宽度 / 深度\n  - 高度缩放\n  - 地形笔刷：抬高 / 压低 / 平滑\n  - 笔刷半径、强度\n- 视口中开启地形笔刷后，**按住左键拖动**直接雕刻高度\n- 右键拖动仍可旋转编辑视角\n- 地形网格按高度图实时重建，保存到场景文件\n- 顶点法线按高度差重新计算，运行时同样渲染\n- 示例：`Samples/Terrain`\n\n### 6.4 Spine 4.2
 
 支持：
 
@@ -376,13 +378,13 @@ powershell -ExecutionPolicy Bypass -File Tools/BuildWindows.ps1
 
 > Spine Runtime 使用需要遵守 Esoteric Software 的 Spine Runtimes License。每个使用 Spine 资产的用户仍需自行拥有 Spine Editor 授权。许可证在 `Source/ThirdParty/spine-lite/LICENSE`。
 
-### 6.4 Live2D MOC3
+### 6.5 Live2D MOC3
 
 MOC3 支持导入、复制伴随文件、生成预览图，并作为 2D 背景/按钮参与 Layer 和点击跳转。
 
 **当前不包含 MOC3 骨骼/表情实时播放**：MOC3 需要 Live2D Cubism Core 授权运行时。没有 Cubism Core 时，运行时不会把静态预览伪装成可播放动画。
 
-### 6.5 属性动画
+### 6.6 属性动画
 
 - 位置 / 旋转 / 缩放关键帧
 - 挂载到场景对象
@@ -390,7 +392,7 @@ MOC3 支持导入、复制伴随文件、生成预览图，并作为 2D 背景/�
 - 等待播放完成或直接打断
 - 在运行时按时间插值
 
-### 6.6 过场动画
+### 6.7 过场动画
 
 - 摄像机 Eye/Target/FOV 关键帧
 - 可选视频
@@ -642,7 +644,7 @@ HXengine/
 │  └─ DependencyInstaller/
 ├─ Installer/                      # WiX 3.14 工程
 ├─ Docs/                           # 文档与截图
-├─ Samples/HelloCube/              # 无版权素材的最小示例
+├─ Samples/HelloCube/              # 无版权素材的最小示例\n├─ Samples/Terrain/                # 高度图地形示例
 └─ README.md
 ```
 
@@ -671,10 +673,10 @@ AndroidIcon=
 二进制：
 
 - Magic `HXSN`
-- 当前版本 **9**
-- 兼容 v2–v9
+- 当前版本 **10**
+- 兼容 v2–v10
 - 小端序
-- 场景、相机、光照、重力、过场、属性动画、实体、Layer、GIF、Spine 字段
+- 场景、相机、光照、重力、过场、属性动画、实体、Layer、GIF、Spine、地形高度图字段
 
 ### 11.3 `Assets/assets.hxassets`
 

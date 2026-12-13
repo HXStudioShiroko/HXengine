@@ -2,6 +2,7 @@
 
 #include "HXRender/Camera.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,18 @@ struct VideoSettings {
     bool Visible = false;
 };
 
+// Editor/runtime heightmap terrain. Heights are normalized (-1..1) and are
+// multiplied by HeightScale when the render mesh is built.
+struct TerrainData {
+    bool Enabled = false;
+    int Resolution = 64;          // number of cells per side
+    float Width = 40.0f;
+    float Depth = 40.0f;
+    float HeightScale = 4.0f;
+    std::vector<float> Heights;   // (Resolution + 1) ^ 2
+    uint64_t Revision = 1;
+};
+
 struct Entity {
     std::string Name = "方块";
     Vec3 Position{0.0f, 0.0f, 0.0f};
@@ -59,6 +72,7 @@ struct Entity {
     Vec3 Scale{1.0f, 1.0f, 1.0f};
     Vec4 Color{0.8f, 0.8f, 0.85f, 1.0f};
     bool AutoRotate = false;
+    TerrainData Terrain;
     // 2D canvas draw order: lower layers are behind higher layers.
     int Layer = 0;
 
