@@ -10,8 +10,11 @@
 #include <assimp/mesh.h>
 #include <assimp/anim.h>
 #include <assimp/postprocess.h>
+#include <assimp/cimport.h>
 
+#if HX_PLATFORM_WINDOWS
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +40,17 @@ float ModelUnitToMeters(ModelUnit unit) {
 using ImportFn = const aiScene* (*)(const char*, unsigned int);
 using ReleaseFn = void (*)(const aiScene*);
 using ErrorFn = const char* (*)();
+#if !HX_PLATFORM_WINDOWS
+using HMODULE = void*;
+#endif
+
+void CloseAssimp(HMODULE module) {
+#if HX_PLATFORM_WINDOWS
+    if (module) CloseAssimp(module);
+#else
+    (void)module;
+#endif
+}
 
 struct BoneBinding {
     std::string Name;
@@ -50,6 +64,7 @@ struct Weight {
 };
 
 std::string FindAssimpDll() {
+#if HX_PLATFORM_WINDOWS
     const std::string exeDir = FileSystem::ExecutableDir();
     std::filesystem::path dir = std::filesystem::path(std::u8string(
         reinterpret_cast<const char8_t*>(exeDir.data()), exeDir.size()));
@@ -63,6 +78,7 @@ std::string FindAssimpDll() {
         if (parent == dir) break;
         dir = parent;
     }
+#endif
     return {};
 }
 
@@ -164,31 +180,41 @@ bool BakeAssimpModel(const std::string& source, const std::string& destination, 
     HX_LOG_INFO("模型导入选项：单位=%d 单位换算=%.6f 整体缩放=%s %.4f 合并网格=%s", static_cast<int>(options.Unit),
                 unitScale, options.ApplyScale ? "是" : "否", userScale, options.MergeMeshes ? "是" : "否");
     const std::string dllPath = FindAssimpDll();
+    HMODULE module = nullptr;
+    ImportFn import = nullptr;
+    ReleaseFn release = nullptr;
+    ErrorFn getError = nullptr;
+#if HX_PLATFORM_WINDOWS
     if (dllPath.empty()) {
         error = "未找到 Assimp64.dll（应位于 Tools/assimp/Assimp64.dll）";
         return false;
     }
     const std::wstring widePath = Utf8ToWide(dllPath);
-    HMODULE module = LoadLibraryW(widePath.c_str());
+    module = LoadLibraryW(widePath.c_str());
     if (!module) {
         error = "Assimp64.dll 加载失败：" + dllPath;
         return false;
     }
-    ImportFn import = reinterpret_cast<ImportFn>(GetProcAddress(module, "aiImportFile"));
-    ReleaseFn release = reinterpret_cast<ReleaseFn>(GetProcAddress(module, "aiReleaseImport"));
-    ErrorFn getError = reinterpret_cast<ErrorFn>(GetProcAddress(module, "aiGetErrorString"));
+    import = reinterpret_cast<ImportFn>(GetProcAddress(module, "aiImportFile"));
+    release = reinterpret_cast<ReleaseFn>(GetProcAddress(module, "aiReleaseImport"));
+    getError = reinterpret_cast<ErrorFn>(GetProcAddress(module, "aiGetErrorString"));
     if (!import || !release) {
-        FreeLibrary(module);
+        CloseAssimp(module);
         error = "Assimp64.dll 缺少 C API 导出";
         return false;
     }
+#else
+    import = aiImportFile;
+    release = aiReleaseImport;
+    getError = aiGetErrorString;
+#endif
 
     const unsigned flags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs |
                            aiProcess_LimitBoneWeights | aiProcess_ValidateDataStructure;
     const aiScene* scene = import(source.c_str(), flags);
     if (!scene) {
         error = std::string("Assimp 导入失败：") + (getError ? getError() : "");
-        FreeLibrary(module);
+        CloseAssimp(module);
         return false;
     }
     HX_LOG_INFO("Assimp 场景：mesh=%u 材质=%u 动画=%u 骨骼=%u", scene->mNumMeshes, scene->mNumMaterials,
@@ -205,7 +231,7 @@ bool BakeAssimpModel(const std::string& source, const std::string& destination, 
         scene = import(source.c_str(), staticFlags);
         if (!scene) {
             error = std::string("Assimp 静态模型导入失败：") + (getError ? getError() : "");
-            FreeLibrary(module);
+            CloseAssimp(module);
             return false;
         }
         HX_LOG_INFO("Assimp 静态模型：已使用 PreTransformVertices（合并节点变换）");
@@ -295,7 +321,7 @@ bool BakeAssimpModel(const std::string& source, const std::string& destination, 
     }
     if (context.Positions.empty() || context.Indices.empty()) {
         release(scene);
-        FreeLibrary(module);
+        CloseAssimp(module);
         error = "模型没有可用三角面";
         return false;
     }
@@ -389,7 +415,7 @@ bool BakeAssimpModel(const std::string& source, const std::string& destination, 
     }
 
     release(scene);
-    FreeLibrary(module);
+    CloseAssimp(module);
 
     if (!FileSystem::WriteBinary(destination, data.data(), data.size())) {
         error = "写入 .hxskel 失败";

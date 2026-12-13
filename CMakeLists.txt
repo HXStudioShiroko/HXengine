@@ -307,8 +307,14 @@ if(HX_PLATFORM_ANDROID)
 
     if(HX_ANDROID_EDITOR)
         add_library(hxeditor SHARED
-            Source/HXRuntime/Android/AndroidEditor.cpp)
-        target_link_libraries(hxeditor PRIVATE HXRuntimeLib android log vulkan)
+            Source/HXRuntime/Android/AndroidEditor.cpp
+            Source/HXEditor/src/SkeletalImporter.cpp)
+        target_include_directories(hxeditor PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/Source/HXEditor/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Source/ThirdParty/assimp/include")
+        target_link_libraries(hxeditor PRIVATE HXRuntimeLib android log vulkan
+            "${CMAKE_CURRENT_SOURCE_DIR}/Source/ThirdParty/assimp/lib/android/arm64-v8a/libassimp.so")
+        target_link_options(hxeditor PRIVATE "-Wl,--no-as-needed")
         set_target_properties(hxeditor PROPERTIES OUTPUT_NAME "hxeditor")
         target_compile_definitions(hxeditor PRIVATE HX_ANDROID_EDITOR=1)
     endif()

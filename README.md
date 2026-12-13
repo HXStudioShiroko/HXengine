@@ -76,6 +76,7 @@
 - 图片：PNG/JPG/JPEG/BMP/GIF/WebP/TGA；编辑器用 ffmpeg 转 BMP。
 - 视频：MP4/MOV/AVI/MKV/WebM；ffmpeg 转 H.264 并抽帧。
 - 模型：OBJ 直接导入；FBX/glTF/GLB/DAE/PMX/PMD 通过 Assimp 在导入期烘焙为 `.hxskel`，运行时不依赖 Assimp。
+- Android arm64 编辑器内置 Assimp 共享库；PMX 另有 Java 静态转换器。
 - Spine 4.2：内置 spine-cpp 4.2，运行时真实播放骨骼动画。
 - 资源包：`main1.obb`…`main*.obb`，每包默认 1GB，7z 低压缩；Windows 运行时启动时解压到 `Cache`。
 - Windows：测试打包（时间戳文件夹）和发行打包（运行时 MSI）。

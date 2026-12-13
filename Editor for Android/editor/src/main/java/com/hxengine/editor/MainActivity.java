@@ -550,6 +550,12 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             importPmx(source);
             return;
         }
+        String lowerName = source.getName().toLowerCase(Locale.US);
+        if (lowerName.endsWith(".fbx") || lowerName.endsWith(".gltf") || lowerName.endsWith(".glb")
+                || lowerName.endsWith(".dae")) {
+            importAssimpModel(source);
+            return;
+        }
         boolean shader = source.getName().toLowerCase(Locale.US).endsWith(".spv")
                 || source.getName().toLowerCase(Locale.US).endsWith(".frag");
         File directory = new File(projectDir, shader ? "Assets/Shaders" : "Assets/Imported");
@@ -562,21 +568,28 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         try {
             copyFile(source, target);
             log("已导入：" + source.getAbsolutePath() + " → " + target.getAbsolutePath());
-            if (surface != null && selected >= 0) {
-                String name = target.getName().toLowerCase(Locale.US);
-                String relative = "Assets/Imported/" + target.getName();
-                if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
-                        || name.endsWith(".bmp") || name.endsWith(".tga")) {
-                    surface.setTexture(selected, relative);
-                    log("已应用到对象贴图：" + relative);
-                } else if (name.endsWith(".obj")) {
-                    surface.setModel(selected, relative);
-                    log("已应用到对象模型：" + relative);
-                }
-                if (name.endsWith(".spv")) {
-                    surface.setSceneShader("Assets/Shaders/" + target.getName(), "");
-                    log("已应用场景 SPIR-V Shader：" + target.getName());
-                }
+            if (surface != null) {
+                final int applyIndex = selected;
+                final File importedTarget = target;
+                surface.runWhenReady(() -> {
+                    int index = applyIndex;
+                    if (index < 0) index = surface.addCube();
+                    selected = index;
+                    String name = importedTarget.getName().toLowerCase(Locale.US);
+                    String relative = "Assets/Imported/" + importedTarget.getName();
+                    if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
+                            || name.endsWith(".bmp") || name.endsWith(".tga")) {
+                        surface.setTexture(index, relative);
+                        log("已应用到对象贴图：" + relative);
+                    } else if (name.endsWith(".obj")) {
+                        surface.setModel(index, relative);
+                        log("已应用到对象模型：" + relative);
+                    }
+                    if (name.endsWith(".spv")) {
+                        surface.setSceneShader("Assets/Shaders/" + importedTarget.getName(), "");
+                        log("已应用场景 SPIR-V Shader：" + importedTarget.getName());
+                    }
+                });
             }
             Toast.makeText(this, "已导入到项目 Assets/Imported", Toast.LENGTH_LONG).show();
             refreshAssets();
@@ -599,17 +612,21 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 PmxConverter.Result result = PmxConverter.convert(source, projectDir);
                 runOnUiThread(() -> {
                     progress.dismiss();
-                    if (surface != null && result.objRelative != null) {
-                        if (selected < 0) selected = surface.addCube();
-                        surface.setModel(selected, result.objRelative);
-                        if (result.textureRelative != null && !result.textureRelative.isEmpty()) {
-                            surface.setTexture(selected, result.textureRelative);
-                        }
+                    if (surface != null) {
+                        surface.runWhenReady(() -> {
+                            if (result.objRelative != null) {
+                                if (selected < 0) selected = surface.addCube();
+                                surface.setModel(selected, result.objRelative);
+                                if (result.textureRelative != null && !result.textureRelative.isEmpty()) {
+                                    surface.setTexture(selected, result.textureRelative);
+                                }
+                            }
+                            log("PMX 已转换：" + result.objRelative);
+                            refreshAssets();
+                            refreshInfo();
+                            Toast.makeText(this, "PMX 已转换为 OBJ 并应用", Toast.LENGTH_LONG).show();
+                        });
                     }
-                    log("PMX 已转换：" + result.objRelative);
-                    refreshAssets();
-                    refreshInfo();
-                    Toast.makeText(this, "PMX 已转换为 OBJ 并应用", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
@@ -619,6 +636,32 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 });
             }
         }, "HXPmxImport").start();
+    }
+
+    private void importAssimpModel(File source) {
+        AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle("导入模型")
+                .setMessage("Assimp 烘焙为 .hxskel…")
+                .setCancelable(false)
+                .create();
+        progress.show();
+        if (surface == null) return;
+        surface.runWhenReady(() -> new Thread(() -> {
+            int index = surface.importModel(source.getAbsolutePath());
+            runOnUiThread(() -> {
+                progress.dismiss();
+                if (index >= 0) {
+                    selected = index;
+                    log("Assimp 模型已导入：" + source.getName());
+                    refreshAssets();
+                    refreshInfo();
+                    Toast.makeText(this, "模型已烘焙并应用", Toast.LENGTH_LONG).show();
+                } else {
+                    log("模型导入失败：" + source.getName());
+                    Toast.makeText(this, "模型导入失败，查看控制台", Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "HXAssimpImport").start());
     }
 
     private static void copyFile(File source, File target) throws Exception {

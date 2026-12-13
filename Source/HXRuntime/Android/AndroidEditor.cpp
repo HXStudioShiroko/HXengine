@@ -10,6 +10,7 @@
 #include "HXCore/FileSystem.h"
 #include "HXCore/Log.h"
 #include "HXCore/Window.h"
+#include "HXEditor/SkeletalImporter.h"
 #include "HXRender/SceneManager.h"
 
 #include <android/log.h>
@@ -777,6 +778,50 @@ JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeClearSceneSh
     scene->CustomShaderSource.clear();
     ++scene->CustomShaderRevision;
     SaveProject();
+}
+
+JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeImportModel(JNIEnv* env, jobject,
+                                                                                  jstring sourcePath) {
+    HX_LOG_INFO("Android 模型导入请求：%s", FromJava(env, sourcePath).c_str());
+    if (!g_editor || !g_editor->Ready) {
+        HX_LOG_ERROR("Android 模型导入：编辑器未就绪");
+        return -1;
+    }
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || !g_editor->Context.CurrentProject.IsLoaded()) {
+        HX_LOG_ERROR("Android 模型导入：场景或项目未加载");
+        return -1;
+    }
+    const std::string source = FromJava(env, sourcePath);
+    std::string stem = source;
+    const size_t slash = stem.find_last_of("/\\");
+    if (slash != std::string::npos) stem = stem.substr(slash + 1);
+    const size_t dot = stem.find_last_of('.');
+    if (dot != std::string::npos) stem = stem.substr(0, dot);
+    if (stem.empty()) stem = "model";
+    const std::string destination =
+            g_editor->Context.CurrentProject.Resolve("Assets/Models/" + stem + ".hxskel");
+    hx::ModelImportOptions options;
+    options.Unit = hx::ModelUnit::Meter;
+    options.ApplyScale = true;
+    options.Scale = 1.0f;
+    options.MergeMeshes = true;
+    std::string error;
+    if (!hx::BakeAssimpModel(source, destination, 24.0f, options, error)) {
+        HX_LOG_ERROR("Android 模型导入失败：%s", error.c_str());
+        return -1;
+    }
+    if (g_editor->Selected < 0) {
+        g_editor->Selected = scene->AddCube("模型");
+    }
+    if (g_editor->Selected >= 0 && g_editor->Selected < static_cast<int>(scene->Entities.size())) {
+        scene->Entities[static_cast<size_t>(g_editor->Selected)].ModelAsset =
+                g_editor->Context.CurrentProject.Relative(destination);
+        SaveProject();
+    }
+    HX_LOG_INFO("Android 模型已导入：%s", destination.c_str());
+    return g_editor->Selected;
 }
 
 JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeAddAnimation(JNIEnv* env, jobject,

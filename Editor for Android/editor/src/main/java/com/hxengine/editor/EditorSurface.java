@@ -28,6 +28,8 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     private Listener listener;
     private Thread renderThread;
     private volatile boolean running;
+    private volatile boolean ready;
+    private final java.util.ArrayDeque<Runnable> pending = new java.util.ArrayDeque<>();
     private volatile int surfaceWidth = 1;
     private volatile int surfaceHeight = 1;
 
@@ -71,19 +73,33 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
             return;
         }
         running = true;
+        ready = true;
         renderThread = new Thread(this, "HXEditorRender");
         renderThread.start();
+        while (!pending.isEmpty()) {
+            Runnable action = pending.poll();
+            if (action != null) action.run();
+        }
         if (listener != null) listener.onEditorSurfaceReady();
     }
 
     private void stop() {
         running = false;
+        ready = false;
         Thread thread = renderThread;
         renderThread = null;
         if (thread != null) {
             try { thread.join(2000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
         }
         nativeDestroy();
+    }
+
+    public boolean isReady() { return ready; }
+
+    /** Runs now if the native editor is alive, otherwise after the surface is recreated. */
+    public void runWhenReady(Runnable action) {
+        if (ready) action.run();
+        else pending.add(action);
     }
 
     @Override
@@ -147,6 +163,7 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
         nativeSetSceneShader(spvPath, sourcePath);
     }
     public void clearSceneShader() { nativeClearSceneShader(); }
+    public int importModel(String sourcePath) { return nativeImportModel(sourcePath); }
     public int sculpt(float x, float y, int mode, float radius, float strength) {
         return nativeSculpt(x, y, mode, radius, strength);
     }
@@ -194,6 +211,7 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     private native void nativeDeleteCutscene(int cutsceneIndex);
     private native void nativeSetSceneShader(String spvPath, String sourcePath);
     private native void nativeClearSceneShader();
+    private native int nativeImportModel(String sourcePath);
     private native int nativeSculpt(float x, float y, int mode, float radius, float strength);
     private native String nativeLogTail();
 }
