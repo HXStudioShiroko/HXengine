@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 #  HXEngine 1.0.0 - Android APK build / install helper
 #  Usage:
 #    powershell -ExecutionPolicy Bypass -File Tools\BuildAndroid.ps1
