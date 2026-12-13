@@ -56,7 +56,7 @@ bool ForwardRenderer::Init(VulkanContext& context, VkRenderPass sceneRenderPass,
     if (!m_gridPipeline) return false;
 
     if (!m_cube.CreateCube(context)) return false;
-    if (!m_grid.CreateGrid(context, 10, 1.0f)) return false;
+    if (!m_grid.CreateGrid(context, 200, 1.0f)) return false;
     if (!m_spineRenderer.Init(context, sceneRenderPass)) {
         HX_LOG_WARN("Spine 渲染器初始化失败，Spine 实体将回退为预览图");
     }
@@ -733,7 +733,9 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_gridPipeline);
     VkBuffer gridVertices = m_grid.VertexBuffer();
     vkCmdBindVertexBuffers(commandBuffer, 0, 1, &gridVertices, &offset);
-    PushConstants gridPush{Mat4::Translation(Vec3{0.0f, scene.GridHeight, 0.0f}),
+    const Vec3 gridCenter = scene.ViewCamera.Position();
+    PushConstants gridPush{Mat4::Translation(Vec3{std::floor(gridCenter.x), scene.GridHeight,
+                                                  std::floor(gridCenter.z)}),
                            Vec4{0.55f, 0.62f, 0.72f, scene.GridAlpha}};
     vkCmdPushConstants(commandBuffer, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof(gridPush), &gridPush);

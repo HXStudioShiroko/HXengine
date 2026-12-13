@@ -436,12 +436,27 @@ MOC3 支持导入、复制伴随文件、生成预览图，并作为 2D 背景/�
 
 ### 6.9 自定义 GLSL 光影
 
-- 菜单 **项目 → GLSL 着色器编辑器**
-- 可直接编辑片元着色器，或导入 `.frag/.glsl`
+- 菜单 **项目 → GLSL IDE - 场景着色器**
+- 内置 `ImGuiColorTextEdit`：GLSL 语法高亮、行号、当前行、括号匹配、撤销/重做、复制/粘贴、Tab 缩进
+- 工具栏：编译并应用、保存源码、重新载入、导入 `.frag/.glsl`、恢复模板、清除场景 Shader
+- **编译失败不会一闪而过**：错误行在编辑器中红色标记，底部持续显示红色 `glslc` 错误面板
+- **热重载**：编译成功后递增 `CustomShaderRevision`，ForwardRenderer 自动重建 Pipeline，无需重启
 - 编译时调用 Vulkan SDK 的 `glslc.exe`，输出 `.spv`
 - 运行时和 Android **不编译 GLSL**，只读取预编译 SPIR-V
 - 应用到当前场景（场景级）
 - 内置 mesh/sprite/grid/spine Shader 在 CMake 构建时已预编译
+- 详细使用说明：[Docs/GLSL_IDE.md](Docs/GLSL_IDE.md)
+
+快捷键：
+
+| 快捷键 | 功能 |
+|---|---|
+| F7 | 编译并应用 |
+| Ctrl+S | 保存；勾选“保存时编译”时直接编译 |
+| Ctrl+Z / Ctrl+Y | 编辑器文本撤销/重做 |
+| W / E / R | 视口移动/旋转/缩放 |
+| F | 聚焦选中对象 |
+| 右键 + WASD | 视口飞行，Shift 加速 |
 
 着色器接口：
 

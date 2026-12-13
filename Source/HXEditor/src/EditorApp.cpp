@@ -20,6 +20,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -296,6 +297,7 @@ bool EditorApp::Init(Window* window, const EngineConfig& config) {
     ResetEditorCamera();
 
     if (!InitImGui()) return false;
+    if (std::getenv("HX_SHADER_IDE")) m_showShaderEditor = true;
 
     m_context.Device.WaitIdle();
     if (!m_viewport.Init(m_context.Device, 1280, 720, m_context.Swapchain.ColorFormat(),
@@ -532,6 +534,9 @@ void EditorApp::DrawMenuBar() {
     }
 
     if (ImGui::BeginMenu("编辑")) {
+        if (ImGui::MenuItem("撤销", "Ctrl+Z", false, !m_undoStack.empty())) Undo();
+        if (ImGui::MenuItem("重做", "Ctrl+Y / Ctrl+Shift+Z", false, !m_redoStack.empty())) Redo();
+        ImGui::Separator();
         if (ImGui::MenuItem("添加方块")) AddCube();
         if (ImGui::MenuItem("添加地形")) AddTerrain();
         if (ImGui::MenuItem("添加传送门")) {
@@ -1100,7 +1105,7 @@ bool EditorApp::CompileSceneShader(std::string& error) {
         error = "请先打开项目";
         return false;
     }
-    if (m_shaderSourceBuffer.empty()) {
+    if (m_glslEditor.GetText().empty()) {
         error = "着色器源码为空";
         return false;
     }
@@ -1109,10 +1114,11 @@ bool EditorApp::CompileSceneShader(std::string& error) {
     const std::string baseName = "scene_" + std::to_string(m_context.Scenes.ActiveIndex);
     const std::string sourcePath = FileSystem::Join(shaderDir, baseName + ".frag");
     const std::string spvPath = FileSystem::Join(shaderDir, baseName + ".spv");
-    std::string sourceText = m_shaderSourceBuffer.data();
+    std::string sourceText = m_glslEditor.GetText();
     if (sourceText.size() >= 3 && static_cast<unsigned char>(sourceText[0]) == 0xEF &&
         static_cast<unsigned char>(sourceText[1]) == 0xBB && static_cast<unsigned char>(sourceText[2]) == 0xBF) {
         sourceText.erase(0, 3);
+        m_glslEditor.SetText(sourceText);
     }
     if (!FileSystem::WriteText(sourcePath, sourceText)) {
         error = "无法写入着色器源码：" + sourcePath;
@@ -1125,6 +1131,8 @@ bool EditorApp::CompileSceneShader(std::string& error) {
     }
     if (!FileSystem::Exists(glslc)) {
         error = "未找到 glslc.exe，请设置工具链 Vulkan SDK";
+        m_shaderCompileFailed = true;
+        ParseShaderDiagnostics(error);
         return false;
     }
     const std::string command = QuoteArgument(glslc) + " -fshader-stage=frag -o " + QuoteArgument(spvPath) +
@@ -1133,8 +1141,14 @@ bool EditorApp::CompileSceneShader(std::string& error) {
     std::string output;
     if (!RunProcess(command, exitCode, &output) || exitCode != 0) {
         error = "glslc 编译失败：\n" + output;
+        m_shaderCompileFailed = true;
+        ParseShaderDiagnostics(output.empty() ? error : output);
         return false;
     }
+    m_shaderCompileFailed = false;
+    m_shaderDiagnostics.clear();
+    m_shaderErrorMarkers.clear();
+    m_glslEditor.SetErrorMarkers(m_shaderErrorMarkers);
     scene.CustomShaderSource = m_project.Relative(sourcePath);
     scene.CustomShaderSpv = m_project.Relative(spvPath);
     ++scene.CustomShaderRevision;
@@ -1144,59 +1158,192 @@ bool EditorApp::CompileSceneShader(std::string& error) {
     return true;
 }
 
+void EditorApp::ParseShaderDiagnostics(const std::string& output) {
+    m_shaderDiagnostics = output;
+    m_shaderErrorMarkers.clear();
+    std::istringstream stream(output);
+    std::string line;
+    int fallbackLine = 1;
+    while (std::getline(stream, line)) {
+        if (line.find("error:") == std::string::npos) continue;
+        int lineNumber = 0;
+        for (size_t i = 0; i + 2 < line.size(); ++i) {
+            if (line[i] != ':') continue;
+            size_t j = i + 1;
+            while (j < line.size() && std::isdigit(static_cast<unsigned char>(line[j]))) ++j;
+            if (j > i + 1 && j < line.size() && line[j] == ':') {
+                lineNumber = std::atoi(line.substr(i + 1, j - i - 1).c_str());
+                break;
+            }
+        }
+        if (lineNumber <= 0) lineNumber = fallbackLine;
+        m_shaderErrorMarkers[lineNumber] = line;
+        fallbackLine = lineNumber + 1;
+    }
+    if (m_shaderErrorMarkers.empty() && !output.empty()) m_shaderErrorMarkers[1] = output;
+    m_glslEditor.SetErrorMarkers(m_shaderErrorMarkers);
+}
+
+void EditorApp::LoadShaderEditorFromScene() {
+    m_glslEditor.SetLanguageDefinition(TextEditor::LanguageDefinition::GLSL());
+    m_glslEditor.SetPalette(TextEditor::GetDarkPalette());
+    Scene& scene = m_context.Scenes.Current();
+    std::string source;
+    if (!scene.CustomShaderSource.empty()) {
+        source = FileSystem::ReadText(m_project.Resolve(scene.CustomShaderSource));
+    }
+    if (source.empty()) {
+        source.assign(kDefaultSceneFragmentShader, kDefaultSceneFragmentShader + std::strlen(kDefaultSceneFragmentShader));
+    }
+    m_glslEditor.SetText(source);
+    m_glslEditor.SetErrorMarkers({});
+    m_shaderErrorMarkers.clear();
+    m_shaderCompileFailed = false;
+    m_shaderDiagnostics.clear();
+    m_shaderEditorScene = m_context.Scenes.ActiveIndex;
+    m_shaderEditorInitialized = true;
+    m_shaderMessage.clear();
+}
+
+void EditorApp::SaveShaderSource() {
+    if (!m_project.IsLoaded()) {
+        m_shaderMessage = "请先打开项目";
+        return;
+    }
+    const std::string baseName = "scene_" + std::to_string(m_context.Scenes.ActiveIndex);
+    const std::string path = FileSystem::Join(m_project.Resolve("Assets/Shaders"), baseName + ".frag");
+    if (FileSystem::WriteText(path, m_glslEditor.GetText())) {
+        m_shaderMessage = "源码已保存：" + path;
+    } else {
+        m_shaderMessage = "保存失败：" + path;
+    }
+}
+
+void EditorApp::CompileShaderFromEditor() {
+    std::string error;
+    if (!CompileSceneShader(error)) m_shaderMessage = error;
+}
+
 void EditorApp::DrawShaderEditor() {
     if (!m_showShaderEditor) return;
-    if (!ImGui::Begin("GLSL 着色器编辑器", &m_showShaderEditor)) {
+    ImGui::SetNextWindowSize(ImVec2(1120.0f, 720.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("GLSL IDE - 场景着色器", &m_showShaderEditor,
+                      ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         return;
     }
-    if (m_shaderSourceBuffer.empty()) {
-        m_shaderSourceBuffer.assign(kDefaultSceneFragmentShader,
-                                    kDefaultSceneFragmentShader + std::strlen(kDefaultSceneFragmentShader));
-        m_shaderSourceBuffer.push_back('\0');
+    if (!m_shaderEditorInitialized || m_shaderEditorScene != m_context.Scenes.ActiveIndex) {
+        LoadShaderEditorFromScene();
     }
     Scene& scene = m_context.Scenes.Current();
-    ImGui::Text("场景：%s", scene.Name.c_str());
-    ImGui::TextDisabled("内置 Shader 已在 CMake 构建时预编译为 SPIR-V；这里保存 .frag 后用 glslc 预编译为 .spv，运行时只读取 SPV。");
-    if (!scene.CustomShaderSpv.empty()) {
-        ImGui::TextDisabled("当前场景：%s", scene.CustomShaderSpv.c_str());
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool windowFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    if (windowFocused && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F7)) CompileShaderFromEditor();
+    if (windowFocused && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
+        if (m_shaderAutoCompile) CompileShaderFromEditor();
+        else SaveShaderSource();
     }
+
+    ImGui::Text("场景：%s   |   %s", scene.Name.c_str(),
+                scene.CustomShaderSpv.empty() ? "内置 Shader" : scene.CustomShaderSpv.c_str());
+    if (ImGui::Button("编译并应用 (F7)")) CompileShaderFromEditor();
+    ImGui::SameLine();
+    if (ImGui::Button("保存源码 (Ctrl+S)")) {
+        if (m_shaderAutoCompile) CompileShaderFromEditor();
+        else SaveShaderSource();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("重新载入场景源码")) LoadShaderEditorFromScene();
+    ImGui::SameLine();
     if (ImGui::Button("导入 .frag/.glsl")) {
         const std::string path = OpenFileDialog(reinterpret_cast<HWND>(m_window->NativeHandle()),
                                                 L"GLSL 片元着色器 (*.frag;*.glsl)\0*.frag;*.glsl\0所有文件\0*.*\0");
         if (!path.empty()) {
             const std::string text = FileSystem::ReadText(path);
             if (!text.empty()) {
-                m_shaderSourceBuffer.assign(text.begin(), text.end());
-                m_shaderSourceBuffer.push_back('\0');
+                m_glslEditor.SetText(text);
+                m_shaderEditorInitialized = true;
+                m_shaderEditorScene = m_context.Scenes.ActiveIndex;
                 m_shaderMessage = "已导入：" + path;
             }
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("恢复模板")) {
-        m_shaderSourceBuffer.assign(kDefaultSceneFragmentShader,
-                                    kDefaultSceneFragmentShader + std::strlen(kDefaultSceneFragmentShader));
-        m_shaderSourceBuffer.push_back('\0');
+    if (ImGui::Button("恢复内置模板")) {
+        m_glslEditor.SetText(std::string(kDefaultSceneFragmentShader,
+                                         kDefaultSceneFragmentShader + std::strlen(kDefaultSceneFragmentShader)));
+        m_shaderCompileFailed = false;
+        m_shaderErrorMarkers.clear();
+        m_glslEditor.SetErrorMarkers(m_shaderErrorMarkers);
     }
     ImGui::SameLine();
-    if (ImGui::Button("编译并应用到当前场景")) {
-        std::string error;
-        if (!CompileSceneShader(error)) m_shaderMessage = error;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("清除当前场景着色器")) {
+    if (ImGui::Button("清除场景 Shader")) {
         scene.CustomShaderSpv.clear();
         scene.CustomShaderSource.clear();
         ++scene.CustomShaderRevision;
         m_sceneDirty = true;
-        m_shaderMessage = "已恢复内置着色器";
+        m_shaderMessage = "已恢复内置 Shader";
+        m_shaderCompileFailed = false;
+        m_shaderErrorMarkers.clear();
+        m_glslEditor.SetErrorMarkers(m_shaderErrorMarkers);
     }
-    ImGui::InputTextMultiline("##glsl_source", m_shaderSourceBuffer.data(), m_shaderSourceBuffer.size(),
-                              ImVec2(-1.0f, 440.0f));
-    if (!m_shaderMessage.empty()) ImGui::TextWrapped("%s", m_shaderMessage.c_str());
-    ImGui::TextDisabled("接口：set 0 FrameUniforms；set 1 sampler2D albedo；"
-                        "输入 vNormal/vWorldPosition/vColor/vUV；输出 outColor。");
+    ImGui::SameLine();
+    ImGui::Checkbox("保存时编译", &m_shaderAutoCompile);
+
+    if (ImGui::BeginTabBar("##glsl_tabs")) {
+        if (ImGui::BeginTabItem("scene.frag")) {
+            const TextEditor::Coordinates cursor = m_glslEditor.GetCursorPosition();
+            ImGui::TextDisabled("行 %d / 列 %d    |    Ctrl+Z 撤销   Ctrl+Y 重做   Tab 缩进",
+                                cursor.mLine + 1, cursor.mColumn + 1);
+            const float errorPanel = (m_shaderCompileFailed || !m_shaderDiagnostics.empty()) ? 132.0f : 0.0f;
+            const float editorHeight = std::max(220.0f, ImGui::GetContentRegionAvail().y - errorPanel);
+            m_glslEditor.Render("##glsl_editor", ImVec2(-1.0f, editorHeight), true);
+            if (m_shaderCompileFailed || !m_shaderDiagnostics.empty()) {
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.24f, 0.045f, 0.045f, 1.0f));
+                ImGui::BeginChild("##shader_compile_error", ImVec2(-1.0f, 116.0f), true);
+                ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.30f, 1.0f), "编译失败");
+                ImGui::SameLine();
+                ImGui::TextDisabled("错误行已用红色标记；修复后按 F7 重新编译");
+                ImGui::Separator();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.72f, 0.66f, 1.0f));
+                ImGui::TextWrapped("%s", m_shaderDiagnostics.c_str());
+                ImGui::PopStyleColor();
+                ImGui::EndChild();
+                ImGui::PopStyleColor();
+            }
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("编译输出")) {
+            ImGui::TextWrapped("%s", m_shaderMessage.c_str());
+            if (!m_shaderDiagnostics.empty()) {
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.30f, 1.0f), "glslc stderr");
+                ImGui::TextWrapped("%s", m_shaderDiagnostics.c_str());
+            }
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("内置 Uniforms")) {
+            ImGui::TextWrapped("引擎自动提供：");
+            ImGui::BulletText("set=0 binding=0 FrameUniforms: viewProjection, lightDirection, cameraPosition");
+            ImGui::BulletText("set=1 binding=0 sampler2D albedo");
+            ImGui::BulletText("输入：vNormal, vWorldPosition, vColor, vUV");
+            ImGui::BulletText("输出：outColor");
+            ImGui::Separator();
+            ImGui::TextDisabled("检测到的 uniform 声明：");
+            std::istringstream lines(m_glslEditor.GetText());
+            std::string line;
+            while (std::getline(lines, line)) {
+                if (line.find("uniform ") != std::string::npos && line.find("//") != 0) {
+                    ImGui::BulletText("%s", line.c_str());
+                }
+            }
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+    if (!m_shaderMessage.empty() && !m_shaderCompileFailed) {
+        ImGui::TextColored(ImVec4(0.45f, 0.92f, 0.55f, 1.0f), "%s", m_shaderMessage.c_str());
+    }
     ImGui::End();
 }
 
@@ -1339,6 +1486,9 @@ void EditorApp::DrawBuildDialog() {
 
 void EditorApp::DrawInspector() {
     ImGui::Begin("检查器");
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        PushUndo();
+    }
     Scene& scene = m_context.Scenes.Current();
 
     if (m_selected >= 0 && m_selected < static_cast<int>(scene.Entities.size())) {
@@ -1777,7 +1927,24 @@ void EditorApp::DrawViewport() {
                     else m_editorCamera.Zoom(io.MouseWheel);
                 }
             } else {
-                if (ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
+                const bool rightDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+                const bool wasd = ImGui::IsKeyDown(ImGuiKey_W) || ImGui::IsKeyDown(ImGuiKey_A) ||
+                                  ImGui::IsKeyDown(ImGuiKey_S) || ImGui::IsKeyDown(ImGuiKey_D);
+                if (rightDown && wasd) {
+                    if (!m_editorCamera.Free) {
+                        m_editorCamera.SetFree(m_editorCamera.Position(), m_editorCamera.LookTarget());
+                    }
+                    const float speed = (io.KeyShift ? 18.0f : 6.0f) * io.DeltaTime;
+                    Vec3 move{};
+                    if (ImGui::IsKeyDown(ImGuiKey_W)) move += m_editorCamera.Forward() * speed;
+                    if (ImGui::IsKeyDown(ImGuiKey_S)) move -= m_editorCamera.Forward() * speed;
+                    if (ImGui::IsKeyDown(ImGuiKey_D)) move += Normalize(Cross(m_editorCamera.Forward(), Vec3{0, 1, 0})) * speed;
+                    if (ImGui::IsKeyDown(ImGuiKey_A)) move -= Normalize(Cross(m_editorCamera.Forward(), Vec3{0, 1, 0})) * speed;
+                    m_editorCamera.FreeMove(move);
+                    if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) {
+                        m_editorCamera.FreeLook(io.MouseDelta.x * 0.12f, -io.MouseDelta.y * 0.12f);
+                    }
+                } else if (ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
                     if (viewportScene.Is2D) m_editorCamera.Pan(io.MouseDelta.x, io.MouseDelta.y);
                     else m_editorCamera.Orbit(io.MouseDelta.x, io.MouseDelta.y);
                 }
@@ -1794,6 +1961,15 @@ void EditorApp::DrawViewport() {
                 if (ImGui::IsKeyPressed(ImGuiKey_W)) m_transformMode = TransformMode::Translate;
                 if (ImGui::IsKeyPressed(ImGuiKey_E)) m_transformMode = TransformMode::Rotate;
                 if (ImGui::IsKeyPressed(ImGuiKey_R)) m_transformMode = TransformMode::Scale;
+                if (ImGui::IsKeyPressed(ImGuiKey_F) && m_selected >= 0 &&
+                    m_selected < static_cast<int>(viewportScene.Entities.size())) {
+                    const Entity& focused = viewportScene.Entities[static_cast<size_t>(m_selected)];
+                    m_editorCamera.Free = false;
+                    m_editorCamera.Target = focused.Position;
+                    const float size = std::max({focused.Scale.x, focused.Scale.y, focused.Scale.z, 0.5f});
+                    m_editorCamera.Distance = std::clamp(size * 3.5f, 2.0f, 40.0f);
+                    HX_LOG_INFO("[视口] 聚焦对象：%s", focused.Name.c_str());
+                }
                 if (ImGui::IsKeyPressed(ImGuiKey_Delete)) DeleteSelected();
             }
         }
@@ -2011,6 +2187,7 @@ void EditorApp::DrawGizmoAndPick(float imageX, float imageY, float imageWidth, f
     const bool hovered = ImGui::IsItemHovered();
     if (!m_gizmoDragging && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         if (hoveredAxis >= 0) {
+            PushUndo();
             m_gizmoDragging = true;
             m_gizmoAxis = hoveredAxis;
             m_dragEntity = m_selected;
@@ -2179,6 +2356,7 @@ void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
 
     m_editorCamera.Aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
     Scene& scene = m_context.Scenes.Current();
+    scene.ViewCamera = m_editorCamera;
     const Vec4 clearColor{0.055f, 0.062f, 0.078f, 1.0f};
     BeginSceneRenderPass(commandBuffer, m_viewport.RenderPass(), m_viewport.Framebuffer(), extent, clearColor);
     m_context.Renderer.UpdateFrame(m_context.Device, m_context.Device.FrameIndex(), m_editorCamera, scene);
@@ -2193,6 +2371,7 @@ void EditorApp::HandleWindowResize() {
 }
 
 void EditorApp::AddCube() {
+    PushUndo();
     Scene& scene = m_context.Scenes.Current();
     Vec3 position = m_editorCamera.LookTarget() + m_editorCamera.Forward() * 3.0f;
     position.y = std::max(position.y, 0.5f);
@@ -2214,6 +2393,7 @@ void EditorApp::AddTerrain() {
 }
 
 void EditorApp::CreateTerrain(int resolution, float width, float depth, float heightScale) {
+    PushUndo();
     Scene& scene = m_context.Scenes.Current();
     Entity terrain;
     terrain.Name = "地形";
@@ -2362,13 +2542,69 @@ void EditorApp::HandleTerrainSculpt(float imageX, float imageY, float imageWidth
                                      up * (ndcY * tanHalf));
     Vec3 hit;
     if (RaycastTerrain(entity, origin, direction, hit)) {
+        PushUndo();
         ApplyTerrainBrush(entity, hit);
         m_terrainPainting = true;
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
 }
 
+void EditorApp::PushUndo() {
+    if (m_restoringUndo) return;
+    UndoSnapshot snapshot;
+    snapshot.Scenes = m_context.Scenes.Scenes;
+    snapshot.ActiveIndex = m_context.Scenes.ActiveIndex;
+    snapshot.Selected = m_selected;
+    m_undoStack.push_back(std::move(snapshot));
+    if (m_undoStack.size() > 64) m_undoStack.erase(m_undoStack.begin());
+    m_redoStack.clear();
+}
+
+void EditorApp::RestoreUndoSnapshot(const UndoSnapshot& snapshot) {
+    m_restoringUndo = true;
+    m_context.Scenes.Scenes = snapshot.Scenes;
+    int maxIndex = static_cast<int>(m_context.Scenes.Scenes.size()) - 1;
+    if (maxIndex < 0) maxIndex = 0;
+    int active = snapshot.ActiveIndex;
+    if (active < 0) active = 0;
+    if (active > maxIndex) active = maxIndex;
+    m_context.Scenes.ActiveIndex = active;
+    m_selected = snapshot.Selected;
+    if (m_selected >= static_cast<int>(m_context.Scenes.Current().Entities.size())) {
+        m_selected = static_cast<int>(m_context.Scenes.Current().Entities.size()) - 1;
+    }
+    m_sceneDirty = true;
+    m_shaderEditorInitialized = false;
+    m_restoringUndo = false;
+    HX_LOG_INFO("[撤销] 已恢复场景快照");
+}
+
+void EditorApp::Undo() {
+    if (m_undoStack.empty()) return;
+    UndoSnapshot current;
+    current.Scenes = m_context.Scenes.Scenes;
+    current.ActiveIndex = m_context.Scenes.ActiveIndex;
+    current.Selected = m_selected;
+    m_redoStack.push_back(std::move(current));
+    UndoSnapshot snapshot = std::move(m_undoStack.back());
+    m_undoStack.pop_back();
+    RestoreUndoSnapshot(snapshot);
+}
+
+void EditorApp::Redo() {
+    if (m_redoStack.empty()) return;
+    UndoSnapshot current;
+    current.Scenes = m_context.Scenes.Scenes;
+    current.ActiveIndex = m_context.Scenes.ActiveIndex;
+    current.Selected = m_selected;
+    m_undoStack.push_back(std::move(current));
+    UndoSnapshot snapshot = std::move(m_redoStack.back());
+    m_redoStack.pop_back();
+    RestoreUndoSnapshot(snapshot);
+}
+
 void EditorApp::DeleteSelected() {
+    PushUndo();
     Scene& scene = m_context.Scenes.Current();
     if (m_selected < 0 || m_selected >= static_cast<int>(scene.Entities.size())) return;
     scene.Remove(m_selected);
@@ -2485,6 +2721,7 @@ void EditorApp::ImportAssetFromPath(int type, const std::string& source, bool sh
 
 void EditorApp::AddAssetToScene(int assetIndex) {
     if (assetIndex < 0 || assetIndex >= static_cast<int>(m_assets.Entries().size())) return;
+    PushUndo();
     const AssetEntry& entry = m_assets.Entries()[assetIndex];
     Scene& scene = m_context.Scenes.Current();
     if (entry.Type == AssetType::Image || entry.Type == AssetType::Model ||
@@ -2556,6 +2793,7 @@ void EditorApp::NewDemoScenes() {
 }
 
 void EditorApp::SwitchScene(int index) {
+    PushUndo();
     if (!m_context.Scenes.SwitchTo(index)) return;
     m_selected = -1;
     ResetEditorCamera();
@@ -3426,6 +3664,12 @@ void EditorApp::Frame() {
     const ImGuiIO& io = ImGui::GetIO();
     if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_S) && io.KeyCtrl) {
         SaveScenes();
+    }
+    if (!io.WantTextInput && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) {
+        if (io.KeyShift) Redo(); else Undo();
+    }
+    if (!io.WantTextInput && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) {
+        Redo();
     }
 
     if (m_playing) {

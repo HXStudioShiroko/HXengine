@@ -8,6 +8,7 @@
 #include "HXRHI/Buffer.h"
 #include "HXRHI/OffscreenTarget.h"
 #include "HXRuntime/EngineContext.h"
+#include "TextEditor.h"
 
 #include <string>
 #include <vector>
@@ -19,6 +20,11 @@ namespace hx {
 class EditorApp {
 public:
     enum class TransformMode { Translate, Rotate, Scale };
+    struct UndoSnapshot {
+        std::vector<Scene> Scenes;
+        int ActiveIndex = 0;
+        int Selected = -1;
+    };
 
     bool Init(Window* window, const EngineConfig& config);
     void Frame();
@@ -48,6 +54,10 @@ private:
     void DrawProjectSettings();
     void DrawProjectPicker();
     void DrawShaderEditor();
+    void LoadShaderEditorFromScene();
+    void CompileShaderFromEditor();
+    void SaveShaderSource();
+    void ParseShaderDiagnostics(const std::string& output);
     bool CompileSceneShader(std::string& error);
     void OpenDependencyInstaller();
     void DrawCutsceneEditor();
@@ -72,6 +82,10 @@ private:
     void ApplyTerrainBrush(Entity& entity, const Vec3& hit);
     void HandleTerrainSculpt(float imageX, float imageY, float imageWidth, float imageHeight, bool hovered);
     void DeleteSelected();
+    void PushUndo();
+    void Undo();
+    void Redo();
+    void RestoreUndoSnapshot(const UndoSnapshot& snapshot);
     void ResetEditorCamera();
     void SetMouseCapture(bool capture);
     void UpdateMouseCapture();
@@ -118,6 +132,13 @@ private:
     float m_newTerrainHeightScale = 4.0f;
     std::string m_shaderMessage;
     std::vector<char> m_shaderSourceBuffer;
+    TextEditor m_glslEditor;
+    bool m_shaderEditorInitialized = false;
+    bool m_shaderAutoCompile = true;
+    bool m_shaderCompileFailed = false;
+    std::string m_shaderDiagnostics;
+    int m_shaderEditorScene = -1;
+    TextEditor::ErrorMarkers m_shaderErrorMarkers;
     int m_settingsTab = 0;
     int m_importUnit = 0;
     bool m_importApplyScale = true;
@@ -180,6 +201,9 @@ private:
     int m_selected = -1;
     int m_frames = 0;
     int m_captureFrame = -1;
+    std::vector<UndoSnapshot> m_undoStack;
+    std::vector<UndoSnapshot> m_redoStack;
+    bool m_restoringUndo = false;
 
     Camera m_editorCamera;
     TransformMode m_transformMode = TransformMode::Translate;

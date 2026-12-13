@@ -46,7 +46,7 @@ using HMODULE = void*;
 
 void CloseAssimp(HMODULE module) {
 #if HX_PLATFORM_WINDOWS
-    if (module) CloseAssimp(module);
+    if (module) FreeLibrary(module);
 #else
     (void)module;
 #endif
