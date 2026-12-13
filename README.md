@@ -612,6 +612,8 @@ E:\AB\HXEngine\Editor\Editor for Android
 
 #### 界面
 
+> 完整功能对齐表：`Editor for Android/FEATURE_PARITY.md`。桌面版依赖 Win32/ImGui/Assimp/WiX 的功能仍在逐项移植，不能声称“全部一键完成”。
+
 ```
 ┌────────────┬──────────────────────────────────────┬────────────┐
 │   层级      │ 工具条：保存 构建 组件 导入 使用说明   │   检查器    │
