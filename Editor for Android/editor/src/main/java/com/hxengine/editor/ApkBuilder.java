@@ -174,10 +174,25 @@ public final class ApkBuilder {
                 }
             }
             if (!keystore.isFile()) return "无法创建签名密钥";
-            String result = run(java, "-jar", apksigner.getAbsolutePath(), "sign",
-                    "--ks", keystore.getAbsolutePath(), "--ks-pass", "pass:android",
-                    "--key-pass", "pass:android", "--min-sdk-version", "26",
-                    "--out", signed.getAbsolutePath(), raw.getAbsolutePath());
+            String result;
+            if (apksigner.getName().startsWith("uber-apk-signer")) {
+                File outDir = signed.getParentFile();
+                result = run(java, "-jar", apksigner.getAbsolutePath(),
+                        "--apks", raw.getAbsolutePath(),
+                        "--ks", keystore.getAbsolutePath(),
+                        "--ksAlias", "hxengine",
+                        "--ksPass", "android",
+                        "--ksKeyPass", "android",
+                        "--out", outDir.getAbsolutePath(),
+                        "--allowResign", "--overwrite");
+                File generated = newestSigned(outDir);
+                if (generated != null) copyFile(generated, signed);
+            } else {
+                result = run(java, "-jar", apksigner.getAbsolutePath(), "sign",
+                        "--ks", keystore.getAbsolutePath(), "--ks-pass", "pass:android",
+                        "--key-pass", "pass:android", "--min-sdk-version", "26",
+                        "--out", signed.getAbsolutePath(), raw.getAbsolutePath());
+            }
             if (signed.isFile() && signed.length() > 0) {
                 return "已生成 arm64 APK：" + signed.getAbsolutePath();
             }
@@ -191,7 +206,19 @@ public final class ApkBuilder {
         File jar = toolchain.apksignerJar();
         if (jar != null && jar.isFile()) return jar;
         File root = toolchain.root();
-        return find(root, "apksigner.jar", 0);
+        return find(root, "uber-apk-signer.jar", 0);
+    }
+
+    private File newestSigned(File directory) {
+        File[] files = directory.listFiles();
+        if (files == null) return null;
+        File best = null;
+        for (File file : files) {
+            if (!file.isFile() || !file.getName().endsWith(".apk")) continue;
+            if (!file.getName().contains("signed")) continue;
+            if (best == null || file.lastModified() > best.lastModified()) best = file;
+        }
+        return best;
     }
 
     private File find(File directory, String name, int depth) {

@@ -61,7 +61,10 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     private LinearLayout inspectorBody;
     private LinearLayout assetList;
     private LinearLayout animationList;
+    private LinearLayout cutsceneList;
     private int selectedAnimation = -1;
+    private int selectedCutscene = -1;
+    private String cutsceneSignature = "";
     private TextView consoleText;
     private TextView statusText;
     private TextView selectionText;
@@ -295,6 +298,25 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         animationList.setOrientation(LinearLayout.VERTICAL);
         inspectorBody.addView(animationList);
 
+        inspectorBody.addView(section("过场动画"));
+        LinearLayout cutsceneActions = new LinearLayout(this);
+        cutsceneActions.setOrientation(LinearLayout.HORIZONTAL);
+        cutsceneActions.addView(smallButton("+ 过场", v -> addCutscene()));
+        cutsceneActions.addView(smallButton("+ 镜头", v -> addCutsceneKey()));
+        cutsceneActions.addView(smallButton("设为开场", v -> assignCutscene()));
+        inspectorBody.addView(cutsceneActions);
+        cutsceneList = new LinearLayout(this);
+        cutsceneList.setOrientation(LinearLayout.VERTICAL);
+        inspectorBody.addView(cutsceneList);
+
+        inspectorBody.addView(section("GLSL Shader"));
+        inspectorBody.addView(tinyLabel("用“导入”选择预编译 .spv；\nAndroid 不运行 glslc。"));
+        inspectorBody.addView(smallButton("清除场景 Shader", v -> {
+            if (surface != null) surface.clearSceneShader();
+            log("已清除场景自定义 Shader");
+            refreshInfo();
+        }));
+
         inspectorBody.addView(section("场景"));
         scene2DBox = new CheckBox(this);
         scene2DBox.setText("2D 画布");
@@ -524,7 +546,9 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         String path = data.getStringExtra(FileBrowserActivity.EXTRA_PATH);
         if (path == null) return;
         File source = new File(path);
-        File directory = new File(projectDir, "Assets/Imported");
+        boolean shader = source.getName().toLowerCase(Locale.US).endsWith(".spv")
+                || source.getName().toLowerCase(Locale.US).endsWith(".frag");
+        File directory = new File(projectDir, shader ? "Assets/Shaders" : "Assets/Imported");
         if (!directory.exists()) directory.mkdirs();
         File target = new File(directory, source.getName());
         int suffix = 1;
@@ -544,6 +568,10 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 } else if (name.endsWith(".obj")) {
                     surface.setModel(selected, relative);
                     log("已应用到对象模型：" + relative);
+                }
+                if (name.endsWith(".spv")) {
+                    surface.setSceneShader("Assets/Shaders/" + target.getName(), "");
+                    log("已应用场景 SPIR-V Shader：" + target.getName());
                 }
             }
             Toast.makeText(this, "已导入到项目 Assets/Imported", Toast.LENGTH_LONG).show();
@@ -654,8 +682,87 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         refreshInfo();
     }
 
-    private void refreshAnimations(JSONArray animations) {
-        if (animationList == null) return;
+    private void addCutscene() {
+        if (surface == null) return;
+        final EditText field = numberField("过场");
+        field.setInputType(InputType.TYPE_CLASS_TEXT);
+        new AlertDialog.Builder(this)
+                .setTitle("新建过场动画")
+                .setView(field)
+                .setPositiveButton("创建", (dialog, which) -> {
+                    selectedCutscene = surface.addCutscene(field.getText().toString().trim());
+                    log("新建过场 #" + selectedCutscene);
+                    refreshInfo();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void addCutsceneKey() {
+        if (surface == null || selectedCutscene < 0) {
+            toast("请先创建/选择过场");
+            return;
+        }
+        surface.addCutsceneKey(selectedCutscene, 1.0f);
+        log("添加镜头关键帧 @1s");
+        refreshInfo();
+    }
+
+    private void assignCutscene() {
+        if (surface == null || selectedCutscene < 0) {
+            toast("请先创建/选择过场");
+            return;
+        }
+        surface.assignCutscene(selectedCutscene, true);
+        log("设为场景开场过场");
+        refreshInfo();
+    }
+
+    private void refreshCutscenes(JSONArray cutscenes) {
+        if (cutsceneList == null) return;
+        StringBuilder signature = new StringBuilder();
+        for (int i = 0; i < cutscenes.length(); ++i) {
+            try {
+                signature.append(cutscenes.getJSONObject(i).optString("name")).append(',');
+            } catch (Exception ignored) {
+            }
+        }
+        if (signature.toString().equals(cutsceneSignature)) return;
+        cutsceneSignature = signature.toString();
+        cutsceneList.removeAllViews();
+        if (cutscenes.length() == 0) {
+            cutsceneList.addView(tinyLabel("暂无过场"));
+            return;
+        }
+        for (int i = 0; i < cutscenes.length(); ++i) {
+            try {
+                JSONObject cutscene = cutscenes.getJSONObject(i);
+                TextView row = new TextView(this);
+                row.setText((i == selectedCutscene ? "▶ " : "   ") + cutscene.optString("name")
+                        + "  " + cutscene.optInt("keys") + " 镜头");
+                row.setTextColor(i == selectedCutscene ? ACCENT : TEXT);
+                row.setTextSize(10);
+                row.setPadding(dp(6), dp(6), dp(6), dp(6));
+                final int index = i;
+                row.setOnClickListener(v -> {
+                    selectedCutscene = index;
+                    log("选中过场 #" + index);
+                    refreshInfo();
+                });
+                row.setOnLongClickListener(v -> {
+                    if (surface != null) surface.deleteCutscene(index);
+                    selectedCutscene = -1;
+                    log("删除过场 #" + index);
+                    refreshInfo();
+                    return true;
+                });
+                cutsceneList.addView(row);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void refreshAnimations(JSONArray animations) {        if (animationList == null) return;
         StringBuilder signature = new StringBuilder();
         for (int i = 0; i < animations.length(); ++i) {
             try {
@@ -813,6 +920,8 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             if (!cameraPhysicsBox.hasFocus()) cameraPhysicsBox.setChecked(object.optInt("cameraPhysics", 0) == 1);
             JSONArray animations = object.optJSONArray("animations");
             if (animations != null) refreshAnimations(animations);
+            JSONArray cutscenes = object.optJSONArray("cutscenes");
+            if (cutscenes != null) refreshCutscenes(cutscenes);
 
             JSONArray entities = object.optJSONArray("entities");
             if (entities == null) return;

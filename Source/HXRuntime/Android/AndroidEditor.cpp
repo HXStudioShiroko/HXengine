@@ -244,6 +244,14 @@ std::string SceneInfo() {
         stream << "{\"index\":" << i << ",\"name\":\""
                << EscapeJson(g_editor->Context.Scenes.Scenes[i].Name) << "\"}";
     }
+    stream << "],\"cutscenes\":[";
+    for (size_t i = 0; i < scene->Cutscenes.size(); ++i) {
+        if (i) stream << ',';
+        stream << "{\"index\":" << i << ",\"name\":\""
+               << EscapeJson(scene->Cutscenes[i].Name) << "\",\"duration\":"
+               << scene->Cutscenes[i].Duration << ",\"keys\":" << scene->Cutscenes[i].Keys.size()
+               << ",\"video\":\"" << EscapeJson(scene->Cutscenes[i].Video) << "\"}";
+    }
     stream << "],\"animations\":[";
     for (size_t i = 0; i < scene->Animations.size(); ++i) {
         if (i) stream << ',';
@@ -674,6 +682,100 @@ JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetModel(JNI
     hx::Scene* scene = CurrentScene();
     if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
     scene->Entities[static_cast<size_t>(index)].ModelAsset = FromJava(env, path);
+    SaveProject();
+}
+
+JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeAddCutscene(JNIEnv* env, jobject,
+                                                                                   jstring name) {
+    if (!g_editor || !g_editor->Ready) return -1;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return -1;
+    hx::Cutscene cutscene;
+    cutscene.Name = FromJava(env, name);
+    if (cutscene.Name.empty()) cutscene.Name = "过场";
+    cutscene.Duration = 3.0f;
+    hx::CutsceneKeyframe key;
+    key.Time = 0.0f;
+    key.Eye = scene->ViewCamera.Position();
+    key.Target = scene->ViewCamera.LookTarget();
+    key.FovYDegrees = scene->ViewCamera.FovYDegrees;
+    cutscene.Keys.push_back(key);
+    scene->Cutscenes.push_back(cutscene);
+    SaveProject();
+    return static_cast<int>(scene->Cutscenes.size()) - 1;
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeAddCutsceneKey(
+        JNIEnv*, jobject, jint cutsceneIndex, jfloat time) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || cutsceneIndex < 0 || cutsceneIndex >= static_cast<int>(scene->Cutscenes.size())) return;
+    hx::Cutscene& cutscene = scene->Cutscenes[static_cast<size_t>(cutsceneIndex)];
+    hx::CutsceneKeyframe key;
+    key.Time = std::max(0.0f, time);
+    key.Eye = scene->ViewCamera.Position();
+    key.Target = scene->ViewCamera.LookTarget();
+    key.FovYDegrees = scene->ViewCamera.FovYDegrees;
+    cutscene.Keys.push_back(key);
+    std::sort(cutscene.Keys.begin(), cutscene.Keys.end(),
+              [](const hx::CutsceneKeyframe& a, const hx::CutsceneKeyframe& b) { return a.Time < b.Time; });
+    cutscene.Duration = std::max(cutscene.Duration, key.Time + 0.5f);
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeAssignCutscene(
+        JNIEnv*, jobject, jint cutsceneIndex, jboolean playOnOpen) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || cutsceneIndex < 0 || cutsceneIndex >= static_cast<int>(scene->Cutscenes.size())) return;
+    scene->OpenCutscene = scene->Cutscenes[static_cast<size_t>(cutsceneIndex)].Name;
+    scene->PlayOpenCutscene = playOnOpen;
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetCutsceneVideo(
+        JNIEnv* env, jobject, jint cutsceneIndex, jstring path) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || cutsceneIndex < 0 || cutsceneIndex >= static_cast<int>(scene->Cutscenes.size())) return;
+    scene->Cutscenes[static_cast<size_t>(cutsceneIndex)].Video = FromJava(env, path);
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeDeleteCutscene(JNIEnv*, jobject,
+                                                                                     jint cutsceneIndex) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || cutsceneIndex < 0 || cutsceneIndex >= static_cast<int>(scene->Cutscenes.size())) return;
+    scene->Cutscenes.erase(scene->Cutscenes.begin() + cutsceneIndex);
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetSceneShader(
+        JNIEnv* env, jobject, jstring spvPath, jstring sourcePath) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return;
+    scene->CustomShaderSpv = FromJava(env, spvPath);
+    scene->CustomShaderSource = FromJava(env, sourcePath);
+    ++scene->CustomShaderRevision;
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeClearSceneShader(JNIEnv*, jobject) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return;
+    scene->CustomShaderSpv.clear();
+    scene->CustomShaderSource.clear();
+    ++scene->CustomShaderRevision;
     SaveProject();
 }
 

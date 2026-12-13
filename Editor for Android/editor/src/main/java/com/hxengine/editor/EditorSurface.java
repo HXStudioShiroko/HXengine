@@ -132,6 +132,21 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     }
     public void assignAnimation(int animationIndex) { nativeAssignAnimation(animationIndex); }
     public void deleteAnimation(int animationIndex) { nativeDeleteAnimation(animationIndex); }
+    public int addCutscene(String name) { return nativeAddCutscene(name); }
+    public void addCutsceneKey(int cutsceneIndex, float time) {
+        nativeAddCutsceneKey(cutsceneIndex, time);
+    }
+    public void assignCutscene(int cutsceneIndex, boolean playOnOpen) {
+        nativeAssignCutscene(cutsceneIndex, playOnOpen);
+    }
+    public void setCutsceneVideo(int cutsceneIndex, String path) {
+        nativeSetCutsceneVideo(cutsceneIndex, path);
+    }
+    public void deleteCutscene(int cutsceneIndex) { nativeDeleteCutscene(cutsceneIndex); }
+    public void setSceneShader(String spvPath, String sourcePath) {
+        nativeSetSceneShader(spvPath, sourcePath);
+    }
+    public void clearSceneShader() { nativeClearSceneShader(); }
     public int sculpt(float x, float y, int mode, float radius, float strength) {
         return nativeSculpt(x, y, mode, radius, strength);
     }
@@ -172,6 +187,13 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     private native void nativeAddAnimationKey(int animationIndex, int target, float time);
     private native void nativeAssignAnimation(int animationIndex);
     private native void nativeDeleteAnimation(int animationIndex);
+    private native int nativeAddCutscene(String name);
+    private native void nativeAddCutsceneKey(int cutsceneIndex, float time);
+    private native void nativeAssignCutscene(int cutsceneIndex, boolean playOnOpen);
+    private native void nativeSetCutsceneVideo(int cutsceneIndex, String path);
+    private native void nativeDeleteCutscene(int cutsceneIndex);
+    private native void nativeSetSceneShader(String spvPath, String sourcePath);
+    private native void nativeClearSceneShader();
     private native int nativeSculpt(float x, float y, int mode, float radius, float strength);
     private native String nativeLogTail();
 }

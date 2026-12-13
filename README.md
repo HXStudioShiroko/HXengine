@@ -651,16 +651,16 @@ E:\AB\HXEngine\Editor\Editor for Android
 /data/data/com.hxengine.editor/files/toolchain/
 ```
 
-包括 JDK 21、Gradle、CMake、Android SDK Platform 34、Build-Tools 34、NDK r27c。
+包括 JDK 21 aarch64、Gradle、CMake aarch64、Android SDK Platform 34、`uber-apk-signer.jar`。不下载/不打包 x86_64。
 
-> **Android arm64 自举限制**：Google 官方 NDK/Build-Tools 的 Linux 包是 x86_64 主机程序，arm64 Android 不能直接执行。
-> 因此内置 APK 打包器使用：
-> - 预编译 arm64 运行时模板
+> **Android arm64 自举限制**：Google 官方 NDK/Build-Tools 的 Linux 包是 x86_64 主机程序，arm64 Android 不能直接执行，因此不纳入自举组件。
+> 内置 APK 打包器使用：
+> - arm64 运行时模板
 > - JDK 21 aarch64
-> - `apksigner.jar`（Java，平台无关）
+> - `uber-apk-signer.jar`（Java，平台无关）
 > - Java ZIP 重打包
 >
-> 输出仍然只包含 `lib/arm64-v8a`，即 **Android arm64 APK**。
+> 输出只包含 `lib/arm64-v8a`，即 **Android arm64 APK**。
 
 #### 构建 Android 编辑器
 

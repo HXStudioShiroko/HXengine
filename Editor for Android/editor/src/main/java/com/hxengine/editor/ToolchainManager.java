@@ -77,17 +77,13 @@ public final class ToolchainManager {
                 "https://github.com/Kitware/CMake/releases/download/v3.29.6/cmake-3.29.6-linux-aarch64.tar.gz",
                 "tar.gz", 70L * 1024 * 1024, true));
         COMPONENTS.add(new Component("sdk-platform",
-                "Android SDK Platform 34",
+                "Android SDK Platform 34（资源文件）",
                 "https://dl.google.com/android/repository/platform-34_r03.zip",
                 "zip", 65L * 1024 * 1024, false));
-        COMPONENTS.add(new Component("build-tools",
-                "Android Build-Tools 34.0.0",
-                "https://dl.google.com/android/repository/build-tools_r34-linux.zip",
-                "zip", 55L * 1024 * 1024, false));
-        COMPONENTS.add(new Component("ndk",
-                "Android NDK r27c",
-                "https://dl.google.com/android/repository/android-ndk-r27c-linux.zip",
-                "zip", 700L * 1024 * 1024, false));
+        COMPONENTS.add(new Component("apksigner",
+                "apksigner（Java，平台无关）",
+                "https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar",
+                "jar", 3L * 1024 * 1024, true));
     }
 
     public ToolchainManager(Context context) {
@@ -105,9 +101,7 @@ public final class ToolchainManager {
     }
 
     public File apksignerJar() {
-        File jar = new File(root, "build-tools/android-14/lib/apksigner.jar");
-        if (jar.isFile()) return jar;
-        jar = new File(root, "build-tools/34.0.0/lib/apksigner.jar");
+        File jar = new File(root, "apksigner/uber-apk-signer.jar");
         return jar.isFile() ? jar : null;
     }
 
@@ -128,9 +122,9 @@ public final class ToolchainManager {
     }
 
     public String hostWarning() {
-        if (!Build.SUPPORTED_ABIS[0].contains("arm64")) return "";
-        return "提示：官方 NDK/Build-Tools 的 Linux 包是 x86_64 主机程序，arm64 Android 不能直接执行；"
-                + "内置打包器会使用 JDK 21 aarch64 + apksigner.jar 完成签名。";
+        return "所有编辑器与运行时组件均为 ARM64-v8a；不下载/不打包 x86_64。"
+                + "官方 NDK/Build-Tools 主机程序是 x86_64，因此不纳入自举组件；"
+                + "内置打包器使用 arm64 运行时模板 + JDK 21 aarch64 + 平台无关 apksigner。";
     }
 
     public void downloadAll(Progress progress) {
@@ -164,6 +158,9 @@ public final class ToolchainManager {
         if (!destination.mkdirs()) throw new IOException("无法创建 " + destination);
         if ("tar.gz".equals(component.archive)) {
             extractTarGz(archive, destination);
+        } else if ("jar".equals(component.archive)) {
+            File jar = new File(destination, "uber-apk-signer.jar");
+            copyFile(archive, jar);
         } else {
             extractZip(archive, destination);
         }
@@ -289,5 +286,15 @@ public final class ToolchainManager {
         File[] children = file.listFiles();
         if (children != null) for (File child : children) deleteTree(child);
         file.delete();
+    }
+
+    private static void copyFile(File source, File target) throws IOException {
+        File parent = target.getParentFile();
+        if (parent != null) parent.mkdirs();
+        try (InputStream in = new FileInputStream(source); OutputStream out = new FileOutputStream(target)) {
+            byte[] buffer = new byte[128 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        }
     }
 }

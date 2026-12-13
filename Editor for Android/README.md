@@ -6,7 +6,7 @@ Android 触屏版 HXEngine 编辑器，包含：
 
 - **APK 甲（launcher）**：启动器，内置 APK 乙，申请安装权限并调起系统安装器。
 - **APK 乙（editor）**：Vulkan 引擎编辑器，接近桌面版的层级 / 视口 / 检查器 / 控制台布局。
-- **内置组件下载器**：JDK 21、Gradle、CMake、Android SDK Platform 34、Build-Tools 34、NDK r27c。
+- **内置组件下载器**：JDK 21、Gradle、CMake、Android SDK Platform 34、apksigner，全部面向 ARM64/aarch64。
 - **arm64 APK 打包器**：把当前项目打包成可独立安装的 Android arm64 APK。
 
 > 目录：`E:\AB\HXEngine\Editor\Editor for Android`
@@ -34,8 +34,10 @@ Android 触屏版 HXEngine 编辑器，包含：
 
 - 左侧：层级；点击对象选中。
 - 中间：Vulkan 视口；上方工具条；下方实时控制台。
-- 右侧：检查器；名称、位置/旋转/缩放、碰撞箱、物理、场景设置、项目资产列表、属性动画。
+- 右侧：检查器；名称、位置/旋转/缩放、碰撞箱、物理、场景设置、项目资产、属性动画、过场动画、GLSL Shader。
 - 属性动画：新建动画、添加位置/旋转/缩放关键帧、点击应用到对象。
+- 过场动画：新建过场、添加当前镜头关键帧、设为场景开场。
+- GLSL：导入预编译 `.spv` 应用到当前场景；Android 不运行 glslc。
 - 深色主题、面板标题、强调色接近桌面版 HXEditor。
 
 ### 触屏操作
@@ -112,7 +114,7 @@ Android 触屏版 HXEngine 编辑器，包含：
 1. 读取内置 `assets/runtime-template.apk`（arm64 运行时模板）。
 2. 用当前项目替换模板 `assets/`。
 3. 移除 `lib/x86_64`，只保留 `lib/arm64-v8a`。
-4. 用下载的 JDK 21 + `apksigner.jar` 签名。
+4. 用下载的 JDK 21 aarch64 + `uber-apk-signer.jar` 签名。
 5. 输出：
 
 ```text
@@ -133,30 +135,23 @@ Android 触屏版 HXEngine 编辑器，包含：
 
 ```text
 /data/data/com.hxengine.editor/files/toolchain/
-├─ jdk/
-├─ gradle/
-├─ cmake/
-├─ sdk-platform/
-├─ build-tools/
-└─ ndk/
+├─ jdk/                 # Temurin JDK 21 aarch64
+├─ gradle/              # Gradle 8.7（Java，ARM64 可运行）
+├─ cmake/               # CMake Linux aarch64
+├─ sdk-platform/        # Android SDK Platform 34 资源
+└─ apksigner/           # uber-apk-signer.jar（平台无关 Java）
 ```
 
-组件说明：
+**不下载任何 x86_64 工具链。** 编辑器 APK、运行时模板、导出 APK 均只包含 `lib/arm64-v8a`。
 
-- **JDK 21 aarch64**：可执行，用于 `keytool` / `apksigner.jar`。
-- **Gradle / CMake**：aarch64 主机工具。
-- **Android SDK Platform 34**：资源/平台文件。
-- **Build-Tools / NDK**：官方 Linux 包是 **x86_64 主机程序**，arm64 Android 不能直接执行。
-  编辑器会下载它们用于完整性，但内置 APK 打包器不依赖这些 x86_64 二进制。
+官方 Android NDK/Build-Tools 的 Linux 主机二进制是 x86_64，无法在 arm64 Android 执行，因此不纳入自举组件。内置 APK 打包器使用：
 
-这是 Android 自举构建的硬限制：Google 没有发布 arm64 Android 上可直接执行的官方 Build-Tools/NDK 主机二进制。当前方案使用：
-
-- 预编译 arm64 运行时模板
+- arm64 运行时模板
 - JDK 21 aarch64
-- 平台无关的 `apksigner.jar`
-- Java 内置 ZIP 打包器
+- `uber-apk-signer.jar`（Java）
+- Java ZIP 重打包
 
-实现“在 Android 设备上产出 arm64 APK”。
+这不影响导出 APK 的目标 ABI：最终 APK 只有 arm64。
 
 ---
 
@@ -166,7 +161,7 @@ Android 触屏版 HXEngine 编辑器，包含：
 
 - JDK 21
 - Android SDK 34
-- NDK r27c（`ANDROID_NDK_ROOT`）
+- NDK r27c（仅 PC 构建主机使用，编译目标是 arm64-v8a）
 - Gradle 8.7
 - CMake 3.22.1（SDK 内）
 
