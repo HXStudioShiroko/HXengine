@@ -111,6 +111,120 @@ int PickEntity(float x, float y) {
     return bestIndex;
 }
 
+float TerrainHeight(const hx::TerrainData& terrain, float localX, float localZ) {
+    const int cells = std::max(2, terrain.Resolution);
+    const int row = cells + 1;
+    if (terrain.Heights.size() != static_cast<size_t>(row) * row) return 0.0f;
+    const float halfW = std::max(0.001f, terrain.Width * 0.5f);
+    const float halfD = std::max(0.001f, terrain.Depth * 0.5f);
+    if (localX < -halfW || localX > halfW || localZ < -halfD || localZ > halfD) return 0.0f;
+    const float fx = (localX + halfW) / (halfW * 2.0f) * cells;
+    const float fz = (localZ + halfD) / (halfD * 2.0f) * cells;
+    const int x0 = std::clamp(static_cast<int>(std::floor(fx)), 0, cells - 1);
+    const int z0 = std::clamp(static_cast<int>(std::floor(fz)), 0, cells - 1);
+    const int x1 = std::min(cells, x0 + 1);
+    const int z1 = std::min(cells, z0 + 1);
+    const float tx = fx - x0;
+    const float tz = fz - z0;
+    const float h0 = terrain.Heights[static_cast<size_t>(z0) * row + x0] +
+                     (terrain.Heights[static_cast<size_t>(z0) * row + x1] -
+                      terrain.Heights[static_cast<size_t>(z0) * row + x0]) * tx;
+    const float h1 = terrain.Heights[static_cast<size_t>(z1) * row + x0] +
+                     (terrain.Heights[static_cast<size_t>(z1) * row + x1] -
+                      terrain.Heights[static_cast<size_t>(z1) * row + x0]) * tx;
+    return (h0 + (h1 - h0) * tz) * terrain.HeightScale;
+}
+
+int PickTerrain(float x, float y, hx::Vec3& hit) {
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return -1;
+    hx::Vec3 origin;
+    hx::Vec3 direction;
+    if (!ScreenRay(x, y, origin, direction)) return -1;
+    int bestIndex = -1;
+    float bestDistance = 1e30f;
+    for (int i = 0; i < static_cast<int>(scene->Entities.size()); ++i) {
+        const hx::Entity& entity = scene->Entities[static_cast<size_t>(i)];
+        if (!entity.Terrain.Enabled || entity.Terrain.Heights.empty()) continue;
+        const float sx = std::abs(entity.Scale.x) < 1e-4f ? 1.0f : entity.Scale.x;
+        const float sy = std::abs(entity.Scale.y) < 1e-4f ? 1.0f : entity.Scale.y;
+        const float sz = std::abs(entity.Scale.z) < 1e-4f ? 1.0f : entity.Scale.z;
+        const float halfW = entity.Terrain.Width * 0.5f * std::abs(sx);
+        const float halfD = entity.Terrain.Depth * 0.5f * std::abs(sz);
+        for (float t = 0.1f; t < 250.0f; t += 0.1f) {
+            const hx::Vec3 p = origin + direction * t;
+            if (p.x < entity.Position.x - halfW || p.x > entity.Position.x + halfW ||
+                p.z < entity.Position.z - halfD || p.z > entity.Position.z + halfD) {
+                continue;
+            }
+            const float localX = (p.x - entity.Position.x) / sx;
+            const float localZ = (p.z - entity.Position.z) / sz;
+            const float terrainY = entity.Position.y + TerrainHeight(entity.Terrain, localX, localZ) * sy;
+            if (p.y <= terrainY) {
+                if (t < bestDistance) {
+                    bestDistance = t;
+                    bestIndex = i;
+                    hit = {p.x, terrainY, p.z};
+                }
+                break;
+            }
+        }
+    }
+    return bestIndex;
+}
+
+int SculptTerrain(float x, float y, int mode, float radius, float strength) {
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return -1;
+    hx::Vec3 hit;
+    const int index = PickTerrain(x, y, hit);
+    if (index < 0 || index >= static_cast<int>(scene->Entities.size())) return -1;
+    hx::Entity& entity = scene->Entities[static_cast<size_t>(index)];
+    hx::TerrainData& terrain = entity.Terrain;
+    const int cells = std::max(2, terrain.Resolution);
+    const int row = cells + 1;
+    if (terrain.Heights.size() != static_cast<size_t>(row) * row) return -1;
+    const float sx = std::abs(entity.Scale.x) < 1e-4f ? 1.0f : entity.Scale.x;
+    const float sz = std::abs(entity.Scale.z) < 1e-4f ? 1.0f : entity.Scale.z;
+    const float localX = (hit.x - entity.Position.x) / sx;
+    const float localZ = (hit.z - entity.Position.z) / sz;
+    const float cellW = terrain.Width / cells;
+    const float cellD = terrain.Depth / cells;
+    const int minX = std::clamp(static_cast<int>(std::floor((localX - radius) / cellW + cells * 0.5f)), 0, cells);
+    const int maxX = std::clamp(static_cast<int>(std::ceil((localX + radius) / cellW + cells * 0.5f)), 0, cells);
+    const int minZ = std::clamp(static_cast<int>(std::floor((localZ - radius) / cellD + cells * 0.5f)), 0, cells);
+    const int maxZ = std::clamp(static_cast<int>(std::ceil((localZ + radius) / cellD + cells * 0.5f)), 0, cells);
+    for (int z = minZ; z <= maxZ; ++z) {
+        for (int xIndex = minX; xIndex <= maxX; ++xIndex) {
+            const float wx = (static_cast<float>(xIndex) - cells * 0.5f) * cellW;
+            const float wz = (static_cast<float>(z) - cells * 0.5f) * cellD;
+            const float distance = std::sqrt((wx - localX) * (wx - localX) + (wz - localZ) * (wz - localZ));
+            if (distance > radius) continue;
+            const float falloff = 1.0f - distance / radius;
+            const float weight = falloff * falloff;
+            const int heightIndex = z * row + xIndex;
+            if (mode == 0) terrain.Heights[heightIndex] += strength * 0.02f * weight;
+            else if (mode == 1) terrain.Heights[heightIndex] -= strength * 0.02f * weight;
+            else {
+                float sum = 0.0f;
+                int count = 0;
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int hx = std::clamp(xIndex + dx, 0, cells);
+                        const int hz = std::clamp(z + dz, 0, cells);
+                        sum += terrain.Heights[hz * row + hx];
+                        ++count;
+                    }
+                }
+                terrain.Heights[heightIndex] += (sum / count - terrain.Heights[heightIndex]) * strength * weight;
+            }
+            terrain.Heights[heightIndex] = std::clamp(terrain.Heights[heightIndex], -2.0f, 2.0f);
+        }
+    }
+    ++terrain.Revision;
+    return index;
+}
+
 std::string SceneInfo() {
     std::ostringstream stream;
     stream << "{";
@@ -120,14 +234,36 @@ std::string SceneInfo() {
         return stream.str();
     }
     stream << "\"ready\":true,\"scene\":\"" << EscapeJson(scene->Name) << "\",\"selected\":"
-           << g_editor->Selected << ",\"entities\":[";
+           << g_editor->Selected << ",\"sceneIndex\":" << g_editor->Context.Scenes.ActiveIndex
+           << ",\"is2D\":" << (scene->Is2D ? 1 : 0)
+           << ",\"gravity\":" << (scene->GravityEnabled ? 1 : 0)
+           << ",\"cameraPhysics\":" << (scene->CameraPhysics ? 1 : 0)
+           << ",\"orthoHeight\":" << scene->OrthoHeight << ",\"scenes\":[";
+    for (size_t i = 0; i < g_editor->Context.Scenes.Scenes.size(); ++i) {
+        if (i) stream << ',';
+        stream << "{\"index\":" << i << ",\"name\":\""
+               << EscapeJson(g_editor->Context.Scenes.Scenes[i].Name) << "\"}";
+    }
+    stream << "],\"entities\":[";
     for (size_t i = 0; i < scene->Entities.size(); ++i) {
         const hx::Entity& entity = scene->Entities[i];
         if (i) stream << ',';
         stream << "{\"index\":" << i << ",\"name\":\"" << EscapeJson(entity.Name) << "\",\"x\":"
                << entity.Position.x << ",\"y\":" << entity.Position.y << ",\"z\":" << entity.Position.z
-               << ",\"sx\":" << entity.Scale.x << ",\"sy\":" << entity.Scale.y << ",\"sz\":"
-               << entity.Scale.z << ",\"terrain\":" << (entity.Terrain.Enabled ? 1 : 0) << "}";
+               << ",\"rx\":" << entity.RotationDegrees.x << ",\"ry\":" << entity.RotationDegrees.y
+               << ",\"rz\":" << entity.RotationDegrees.z << ",\"sx\":" << entity.Scale.x
+               << ",\"sy\":" << entity.Scale.y << ",\"sz\":" << entity.Scale.z
+               << ",\"r\":" << entity.Color.x << ",\"g\":" << entity.Color.y << ",\"b\":"
+               << entity.Color.z << ",\"a\":" << entity.Color.w
+               << ",\"collision\":" << (entity.Collision ? 1 : 0)
+               << ",\"physics\":" << (entity.Physics ? 1 : 0)
+               << ",\"layer\":" << entity.Layer
+               << ",\"model\":\"" << EscapeJson(entity.ModelAsset) << "\",\"texture\":\""
+               << EscapeJson(entity.TextureAsset) << "\""
+               << ",\"terrain\":" << (entity.Terrain.Enabled ? 1 : 0)
+               << ",\"terrainW\":" << entity.Terrain.Width
+               << ",\"terrainD\":" << entity.Terrain.Depth
+               << ",\"terrainH\":" << entity.Terrain.HeightScale << "}";
     }
     stream << "]}";
     return stream.str();
@@ -393,6 +529,144 @@ JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetScale(JNI
     hx::Scene* scene = CurrentScene();
     if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
     scene->Entities[static_cast<size_t>(index)].Scale = {std::max(0.01f, x), std::max(0.01f, y), std::max(0.01f, z)};
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetTransform(JNIEnv*, jobject, jint index,
+                                                                                  jfloat px, jfloat py, jfloat pz,
+                                                                                  jfloat rx, jfloat ry, jfloat rz,
+                                                                                  jfloat sx, jfloat sy, jfloat sz) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    hx::Entity& entity = scene->Entities[static_cast<size_t>(index)];
+    entity.Position = {px, py, pz};
+    entity.RotationDegrees = {rx, ry, rz};
+    entity.Scale = {std::max(0.01f, sx), std::max(0.01f, sy), std::max(0.01f, sz)};
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetName(JNIEnv* env, jobject, jint index,
+                                                                            jstring name) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    scene->Entities[static_cast<size_t>(index)].Name = FromJava(env, name);
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetColor(JNIEnv*, jobject, jint index,
+                                                                              jfloat r, jfloat g, jfloat b, jfloat a) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    scene->Entities[static_cast<size_t>(index)].Color = {r, g, b, a};
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetCollision(JNIEnv*, jobject, jint index,
+                                                                                  jboolean enabled) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    scene->Entities[static_cast<size_t>(index)].Collision = enabled;
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetPhysics(JNIEnv*, jobject, jint index,
+                                                                                jboolean enabled) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    scene->Entities[static_cast<size_t>(index)].Physics = enabled;
+    SaveProject();
+}
+
+JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeNewScene(JNIEnv* env, jobject, jstring name) {
+    if (!g_editor || !g_editor->Ready) return -1;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    const int index = g_editor->Context.Scenes.AddScene(FromJava(env, name));
+    g_editor->Context.Scenes.SwitchTo(index);
+    g_editor->Selected = -1;
+    SaveProject();
+    return index;
+}
+
+JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeDeleteScene(JNIEnv*, jobject, jint index) {
+    if (!g_editor || !g_editor->Ready) return -1;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    if (g_editor->Context.Scenes.Scenes.size() <= 1) return -1;
+    g_editor->Context.Scenes.RemoveScene(index);
+    g_editor->Context.Scenes.SwitchTo(std::clamp(index, 0, static_cast<int>(g_editor->Context.Scenes.Scenes.size()) - 1));
+    g_editor->Selected = -1;
+    SaveProject();
+    return g_editor->Context.Scenes.ActiveIndex;
+}
+
+JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeSwitchScene(JNIEnv*, jobject, jint index) {
+    if (!g_editor || !g_editor->Ready) return -1;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    if (!g_editor->Context.Scenes.SwitchTo(index)) return -1;
+    g_editor->Selected = -1;
+    return g_editor->Context.Scenes.ActiveIndex;
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetSceneSettings(
+        JNIEnv*, jobject, jboolean is2D, jboolean gravity, jboolean cameraPhysics, jfloat orthoHeight) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene) return;
+    scene->Set2DMode(is2D);
+    scene->GravityEnabled = gravity;
+    scene->CameraPhysics = cameraPhysics;
+    scene->OrthoHeight = std::clamp(orthoHeight, 1.0f, 200.0f);
+    SaveProject();
+}
+
+JNIEXPORT jstring JNICALL Java_com_hxengine_editor_EditorSurface_nativeLogTail(JNIEnv* env, jobject) {
+    std::ostringstream stream;
+    const std::vector<hx::LogLine> lines = hx::Log::Snapshot();
+    const size_t start = lines.size() > 80 ? lines.size() - 80 : 0;
+    for (size_t i = start; i < lines.size(); ++i) {
+        stream << '[' << lines[i].time << "] [" << hx::Log::LevelName(lines[i].level) << "] "
+               << lines[i].text << '\n';
+    }
+    return env->NewStringUTF(stream.str().c_str());
+}
+
+JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeSculpt(JNIEnv*, jobject, jfloat x, jfloat y,
+                                                                             jint mode, jfloat radius,
+                                                                             jfloat strength) {
+    if (!g_editor || !g_editor->Ready) return -1;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    const int index = SculptTerrain(x, y, mode, std::max(0.2f, radius), std::max(0.01f, strength));
+    if (index >= 0) g_editor->Selected = index;
+    return index;
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetTexture(JNIEnv* env, jobject, jint index,
+                                                                                jstring path) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    scene->Entities[static_cast<size_t>(index)].TextureAsset = FromJava(env, path);
+    SaveProject();
+}
+
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetModel(JNIEnv* env, jobject, jint index,
+                                                                              jstring path) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    scene->Entities[static_cast<size_t>(index)].ModelAsset = FromJava(env, path);
     SaveProject();
 }
 

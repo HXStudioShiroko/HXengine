@@ -20,6 +20,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -33,7 +34,9 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -59,11 +62,21 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
     private TextView consoleText;
     private TextView statusText;
     private TextView selectionText;
-    private EditText posX, posY, posZ, scaleX, scaleY, scaleZ;
+    private TextView sceneLabel;
+    private EditText nameField;
+    private EditText posX, posY, posZ, rotX, rotY, rotZ, scaleX, scaleY, scaleZ;
+    private CheckBox collisionBox, physicsBox, scene2DBox, gravityBox, cameraPhysicsBox;
+    private String nativeLog = "";
+    private final List<String> sceneNames = new ArrayList<>();
+    private int sceneIndex = 0;
     private File projectDir;
     private int dragMode = 0;
     private int selected = -1;
     private boolean dragging = false;
+    private boolean sculpting = false;
+    private int brushMode = 0;
+    private float brushRadius = 3.0f;
+    private float brushStrength = 1.0f;
     private GestureDetector gestures;
     private ScaleGestureDetector scaleGestures;
     private String hierarchySignature = "";
@@ -121,6 +134,21 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         panel.addView(header("层级"), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
 
+        LinearLayout sceneRow = new LinearLayout(this);
+        sceneRow.setOrientation(LinearLayout.HORIZONTAL);
+        sceneRow.setGravity(Gravity.CENTER_VERTICAL);
+        sceneRow.setBackgroundColor(Color.rgb(38, 43, 54));
+        sceneLabel = new TextView(this);
+        sceneLabel.setText("场景");
+        sceneLabel.setTextColor(ACCENT);
+        sceneLabel.setTextSize(10);
+        sceneLabel.setPadding(dp(8), 0, dp(4), 0);
+        sceneRow.addView(sceneLabel, new LinearLayout.LayoutParams(0, dp(32), 1f));
+        sceneRow.addView(smallButton("+", v -> newScene()));
+        sceneRow.addView(smallButton("⇄", v -> switchScene()));
+        sceneRow.addView(smallButton("×", v -> deleteScene()));
+        panel.addView(sceneRow);
+
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(dp(6), dp(4), dp(6), dp(4));
@@ -166,6 +194,8 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         bar.addView(smallButton("移动", v -> { dragMode = 0; log("拖动模式：移动"); }));
         bar.addView(smallButton("高度", v -> { dragMode = 1; log("拖动模式：高度"); }));
         bar.addView(smallButton("旋转", v -> { dragMode = 2; log("拖动模式：旋转"); }));
+        bar.addView(smallButton("抬笔", v -> { dragMode = 3; brushMode = 0; log("地形：抬高笔刷"); }));
+        bar.addView(smallButton("压笔", v -> { dragMode = 3; brushMode = 1; log("地形：压低笔刷"); }));
         scroll.addView(bar);
         return scroll;
     }
@@ -215,16 +245,50 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         inspectorBody.addView(selectionText);
 
         inspectorBody.addView(section("变换"));
+        nameField = numberField("方块");
+        nameField.setInputType(InputType.TYPE_CLASS_TEXT);
+        inspectorBody.addView(tinyLabel("名称"));
+        inspectorBody.addView(nameField);
         posX = numberField("0"); posY = numberField("0"); posZ = numberField("0");
+        rotX = numberField("0"); rotY = numberField("0"); rotZ = numberField("0");
         scaleX = numberField("1"); scaleY = numberField("1"); scaleZ = numberField("1");
         inspectorBody.addView(vecRow("位置 X", posX, "Y", posY, "Z", posZ));
+        inspectorBody.addView(vecRow("旋转 X", rotX, "Y", rotY, "Z", rotZ));
         inspectorBody.addView(vecRow("缩放 X", scaleX, "Y", scaleY, "Z", scaleZ));
-        Button apply = smallButton("应用变换", v -> applyTransform());
+        collisionBox = new CheckBox(this);
+        collisionBox.setText("碰撞箱");
+        collisionBox.setTextColor(TEXT);
+        collisionBox.setTextSize(10);
+        inspectorBody.addView(collisionBox);
+        physicsBox = new CheckBox(this);
+        physicsBox.setText("物理动态");
+        physicsBox.setTextColor(TEXT);
+        physicsBox.setTextSize(10);
+        inspectorBody.addView(physicsBox);
+        Button apply = smallButton("应用变换 / 属性", v -> applyTransform());
         inspectorBody.addView(apply);
 
         inspectorBody.addView(section("地形"));
         Button terrain = smallButton("添加地形…", v -> showTerrainDialog());
         inspectorBody.addView(terrain);
+
+        inspectorBody.addView(section("场景"));
+        scene2DBox = new CheckBox(this);
+        scene2DBox.setText("2D 画布");
+        scene2DBox.setTextColor(TEXT);
+        scene2DBox.setTextSize(10);
+        inspectorBody.addView(scene2DBox);
+        gravityBox = new CheckBox(this);
+        gravityBox.setText("启用重力");
+        gravityBox.setTextColor(TEXT);
+        gravityBox.setTextSize(10);
+        inspectorBody.addView(gravityBox);
+        cameraPhysicsBox = new CheckBox(this);
+        cameraPhysicsBox.setText("摄像机受重力/碰撞（Space 跳跃）");
+        cameraPhysicsBox.setTextColor(TEXT);
+        cameraPhysicsBox.setTextSize(10);
+        inspectorBody.addView(cameraPhysicsBox);
+        inspectorBody.addView(smallButton("应用场景设置", v -> applySceneSettings()));
 
         inspectorBody.addView(section("摄像机"));
         TextView cameraHint = new TextView(this);
@@ -244,6 +308,14 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public void onLongPress(MotionEvent e) {
                 if (surface == null) return;
+                if (dragMode == 3) {
+                    sculpting = true;
+                    dragging = false;
+                    selected = surface.sculpt(e.getX(), e.getY(), brushMode, brushRadius, brushStrength);
+                    log(brushMode == 0 ? "地形抬高" : "地形压低");
+                    refreshInfo();
+                    return;
+                }
                 dragging = true;
                 surface.beginDrag(e.getX(), e.getY(), dragMode);
                 log(dragMode == 1 ? "长按：调整高度" : (dragMode == 2 ? "长按：旋转" : "长按：移动"));
@@ -251,6 +323,10 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             }
             @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
                 if (surface == null) return true;
+                if (sculpting) {
+                    selected = surface.sculpt(e2.getX(), e2.getY(), brushMode, brushRadius, brushStrength);
+                    return true;
+                }
                 if (dragging) surface.drag(-dx, -dy);
                 else surface.orbit(-dx, -dy);
                 return true;
@@ -272,9 +348,19 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         surface.setOnTouchListener((view, event) -> {
             if (event.getPointerCount() > 1) {
                 dragging = false;
+                sculpting = false;
                 scaleGestures.onTouchEvent(event);
             }
             gestures.onTouchEvent(event);
+            if (event.getActionMasked() == MotionEvent.ACTION_UP ||
+                    event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                if (sculpting) {
+                    sculpting = false;
+                    if (surface != null) surface.save();
+                    refreshInfo();
+                }
+                dragging = false;
+            }
             return true;
         });
     }
@@ -315,9 +401,55 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
 
     private void applyTransform() {
         if (surface == null || selected < 0) return;
-        surface.setPosition(selected, parseFloat(posX, 0), parseFloat(posY, 0), parseFloat(posZ, 0));
-        surface.setScale(selected, parseFloat(scaleX, 1), parseFloat(scaleY, 1), parseFloat(scaleZ, 1));
-        log("应用变换：对象 #" + selected);
+        surface.setName(selected, nameField.getText().toString().trim());
+        surface.setTransform(selected,
+                parseFloat(posX, 0), parseFloat(posY, 0), parseFloat(posZ, 0),
+                parseFloat(rotX, 0), parseFloat(rotY, 0), parseFloat(rotZ, 0),
+                parseFloat(scaleX, 1), parseFloat(scaleY, 1), parseFloat(scaleZ, 1));
+        surface.setCollision(selected, collisionBox.isChecked());
+        surface.setPhysics(selected, physicsBox.isChecked());
+        log("应用对象属性：#" + selected);
+        refreshInfo();
+    }
+
+    private void applySceneSettings() {
+        if (surface == null) return;
+        surface.setSceneSettings(scene2DBox.isChecked(), gravityBox.isChecked(),
+                cameraPhysicsBox.isChecked(), 10.0f);
+        log("应用场景设置");
+        refreshInfo();
+    }
+
+    private void newScene() {
+        if (surface == null) return;
+        final EditText field = numberField("新场景");
+        field.setInputType(InputType.TYPE_CLASS_TEXT);
+        new AlertDialog.Builder(this)
+                .setTitle("新建场景")
+                .setView(field)
+                .setPositiveButton("创建", (dialog, which) -> {
+                    int index = surface.newScene(field.getText().toString().trim());
+                    log("新建场景 #" + index);
+                    refreshInfo();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void switchScene() {
+        if (surface == null) return;
+        // Native reports scene list in refreshInfo; cycle to the next scene.
+        if (sceneNames.isEmpty()) return;
+        int next = (sceneIndex + 1) % sceneNames.size();
+        surface.switchScene(next);
+        log("切换场景：" + sceneNames.get(next));
+        refreshInfo();
+    }
+
+    private void deleteScene() {
+        if (surface == null) return;
+        surface.deleteScene(sceneIndex);
+        log("删除当前场景");
         refreshInfo();
     }
 
@@ -355,7 +487,20 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
         try {
             copyFile(source, target);
             log("已导入：" + source.getAbsolutePath() + " → " + target.getAbsolutePath());
+            if (surface != null && selected >= 0) {
+                String name = target.getName().toLowerCase(Locale.US);
+                String relative = "Assets/Imported/" + target.getName();
+                if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
+                        || name.endsWith(".bmp") || name.endsWith(".tga")) {
+                    surface.setTexture(selected, relative);
+                    log("已应用到对象贴图：" + relative);
+                } else if (name.endsWith(".obj")) {
+                    surface.setModel(selected, relative);
+                    log("已应用到对象模型：" + relative);
+                }
+            }
             Toast.makeText(this, "已导入到项目 Assets/Imported", Toast.LENGTH_LONG).show();
+            refreshInfo();
         } catch (Exception error) {
             log("导入失败：" + error);
             Toast.makeText(this, "导入失败：" + error, Toast.LENGTH_LONG).show();
@@ -376,10 +521,13 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 + "【布局】\n"
                 + "左侧：场景层级，点击选中对象。\n"
                 + "中间：Vulkan 视口 + 顶部工具条 + 下方控制台。\n"
-                + "右侧：检查器，编辑选中对象的 X/Y/Z 与缩放。\n\n"
+                + "右侧：检查器，编辑选中对象的名称、位置/旋转/缩放、碰撞箱、物理与场景设置。\n\n"
+                + "【场景】\n"
+                + "左侧场景行：+ 新建、⇄ 切换、× 删除。\n\n"
                 + "【触屏】\n"
                 + "点击视口：拾取对象。\n"
                 + "长按对象后拖动：按“移动 / 高度 / 旋转”模式编辑。\n"
+                + "选择“抬笔/压笔”后长按地形：雕刻高度。\n"
                 + "单指拖动空白处：旋转视角。\n"
                 + "双指缩放：前后移动视角。\n\n"
                 + "【文件导入】\n"
@@ -468,6 +616,19 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             if (!object.optBoolean("ready")) return;
             String scene = object.optString("scene", "场景");
             selected = object.optInt("selected", -1);
+            sceneIndex = object.optInt("sceneIndex", 0);
+            sceneLabel.setText(scene + "  #" + (sceneIndex + 1));
+            JSONArray scenes = object.optJSONArray("scenes");
+            sceneNames.clear();
+            if (scenes != null) {
+                for (int i = 0; i < scenes.length(); ++i) {
+                    sceneNames.add(scenes.getJSONObject(i).optString("name"));
+                }
+            }
+            if (!scene2DBox.hasFocus()) scene2DBox.setChecked(object.optInt("is2D", 0) == 1);
+            if (!gravityBox.hasFocus()) gravityBox.setChecked(object.optInt("gravity", 0) == 1);
+            if (!cameraPhysicsBox.hasFocus()) cameraPhysicsBox.setChecked(object.optInt("cameraPhysics", 0) == 1);
+
             JSONArray entities = object.optJSONArray("entities");
             if (entities == null) return;
             String signature = scene + "|" + selected + "|";
@@ -481,15 +642,26 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 selectionText.setText("对象：" + entity.optString("name") + "\n索引：" + selected
                         + (entity.optInt("terrain", 0) == 1 ? "（地形）" : ""));
                 statusText.setText("场景：" + scene);
+                if (!nameField.hasFocus()) nameField.setText(entity.optString("name"));
                 if (!posX.hasFocus()) posX.setText(String.format(Locale.US, "%.2f", entity.optDouble("x")));
                 if (!posY.hasFocus()) posY.setText(String.format(Locale.US, "%.2f", entity.optDouble("y")));
                 if (!posZ.hasFocus()) posZ.setText(String.format(Locale.US, "%.2f", entity.optDouble("z")));
+                if (!rotX.hasFocus()) rotX.setText(String.format(Locale.US, "%.2f", entity.optDouble("rx")));
+                if (!rotY.hasFocus()) rotY.setText(String.format(Locale.US, "%.2f", entity.optDouble("ry")));
+                if (!rotZ.hasFocus()) rotZ.setText(String.format(Locale.US, "%.2f", entity.optDouble("rz")));
                 if (!scaleX.hasFocus()) scaleX.setText(String.format(Locale.US, "%.2f", entity.optDouble("sx")));
                 if (!scaleY.hasFocus()) scaleY.setText(String.format(Locale.US, "%.2f", entity.optDouble("sy")));
                 if (!scaleZ.hasFocus()) scaleZ.setText(String.format(Locale.US, "%.2f", entity.optDouble("sz")));
+                collisionBox.setChecked(entity.optInt("collision", 0) == 1);
+                physicsBox.setChecked(entity.optInt("physics", 0) == 1);
             } else {
                 selectionText.setText("未选中对象");
                 statusText.setText("场景：" + scene);
+            }
+            String tail = surface.logTail();
+            if (tail != null && !tail.equals(nativeLog)) {
+                nativeLog = tail;
+                consoleText.setText(console + tail);
             }
         } catch (Exception error) {
             statusText.setText("场景信息错误：" + error.getMessage());

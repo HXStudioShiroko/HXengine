@@ -110,6 +110,26 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     public void setSelected(int index) { nativeSetSelected(index); }
     public void setPosition(int index, float x, float y, float z) { nativeSetPosition(index, x, y, z); }
     public void setScale(int index, float x, float y, float z) { nativeSetScale(index, x, y, z); }
+    public void setTransform(int index, float px, float py, float pz, float rx, float ry, float rz,
+                             float sx, float sy, float sz) {
+        nativeSetTransform(index, px, py, pz, rx, ry, rz, sx, sy, sz);
+    }
+    public void setName(int index, String name) { nativeSetName(index, name); }
+    public void setColor(int index, float r, float g, float b, float a) { nativeSetColor(index, r, g, b, a); }
+    public void setCollision(int index, boolean enabled) { nativeSetCollision(index, enabled); }
+    public void setPhysics(int index, boolean enabled) { nativeSetPhysics(index, enabled); }
+    public int newScene(String name) { return nativeNewScene(name); }
+    public int deleteScene(int index) { return nativeDeleteScene(index); }
+    public int switchScene(int index) { return nativeSwitchScene(index); }
+    public void setSceneSettings(boolean is2D, boolean gravity, boolean cameraPhysics, float orthoHeight) {
+        nativeSetSceneSettings(is2D, gravity, cameraPhysics, orthoHeight);
+    }
+    public void setTexture(int index, String path) { nativeSetTexture(index, path); }
+    public void setModel(int index, String path) { nativeSetModel(index, path); }
+    public int sculpt(float x, float y, int mode, float radius, float strength) {
+        return nativeSculpt(x, y, mode, radius, strength);
+    }
+    public String logTail() { return nativeLogTail(); }
 
     private native boolean nativeCreate(Surface surface, String projectPath, int width, int height);
     private native void nativeDestroy();
@@ -129,4 +149,19 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     private native void nativeSetSelected(int index);
     private native void nativeSetPosition(int index, float x, float y, float z);
     private native void nativeSetScale(int index, float x, float y, float z);
+    private native void nativeSetTransform(int index, float px, float py, float pz, float rx, float ry, float rz,
+                                          float sx, float sy, float sz);
+    private native void nativeSetName(int index, String name);
+    private native void nativeSetColor(int index, float r, float g, float b, float a);
+    private native void nativeSetCollision(int index, boolean enabled);
+    private native void nativeSetPhysics(int index, boolean enabled);
+    private native int nativeNewScene(String name);
+    private native int nativeDeleteScene(int index);
+    private native int nativeSwitchScene(int index);
+    private native void nativeSetSceneSettings(boolean is2D, boolean gravity, boolean cameraPhysics,
+                                               float orthoHeight);
+    private native void nativeSetTexture(int index, String path);
+    private native void nativeSetModel(int index, String path);
+    private native int nativeSculpt(float x, float y, int mode, float radius, float strength);
+    private native String nativeLogTail();
 }
