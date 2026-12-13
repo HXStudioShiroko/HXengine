@@ -590,6 +590,10 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
             return;
         }
         String lowerName = source.getName().toLowerCase(Locale.US);
+        if (lowerName.endsWith(".gif")) {
+            importGif(source);
+            return;
+        }
         if (lowerName.endsWith(".fbx") || lowerName.endsWith(".gltf") || lowerName.endsWith(".glb")
                 || lowerName.endsWith(".dae")) {
             importAssimpModel(source);
@@ -675,6 +679,38 @@ public class MainActivity extends Activity implements EditorSurface.Listener {
                 });
             }
         }, "HXPmxImport").start();
+    }
+
+    private void importGif(File source) {
+        AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle("导入 GIF")
+                .setMessage("拆分为帧序列…")
+                .setCancelable(false)
+                .create();
+        progress.show();
+        new Thread(() -> {
+            try {
+                GifImporter.Result result = GifImporter.convert(source, projectDir);
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    if (surface != null) {
+                        surface.runWhenReady(() -> {
+                            if (selected < 0) selected = surface.addCube();
+                            surface.setFrameAnimation(selected, result.directory, result.frames, 12.0f);
+                            log("GIF 已拆分：" + result.directory + "（" + result.frames + " 帧）");
+                            refreshAssets();
+                            refreshInfo();
+                        });
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    log("GIF 导入失败：" + error);
+                    Toast.makeText(this, "GIF 导入失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "HXGifImport").start();
     }
 
     private void importAssimpModel(File source) {

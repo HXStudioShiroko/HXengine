@@ -910,9 +910,22 @@ JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeClearSceneSh
     SaveProject();
 }
 
+JNIEXPORT void JNICALL Java_com_hxengine_editor_EditorSurface_nativeSetFrameAnimation(
+        JNIEnv* env, jobject, jint index, jstring directory, jint count, jfloat fps) {
+    if (!g_editor || !g_editor->Ready) return;
+    std::lock_guard<std::mutex> lock(g_editor->Mutex);
+    hx::Scene* scene = CurrentScene();
+    if (!scene || index < 0 || index >= static_cast<int>(scene->Entities.size())) return;
+    hx::Entity& entity = scene->Entities[static_cast<size_t>(index)];
+    entity.FrameDirectory = FromJava(env, directory);
+    entity.FrameCount = std::max(1, static_cast<int>(count));
+    entity.FrameFps = std::max(1.0f, fps);
+    entity.FrameTime = 0.0f;
+    SaveProject();
+}
+
 JNIEXPORT jint JNICALL Java_com_hxengine_editor_EditorSurface_nativeImportModel(JNIEnv* env, jobject,
-                                                                                  jstring sourcePath) {
-    HX_LOG_INFO("Android 模型导入请求：%s", FromJava(env, sourcePath).c_str());
+                                                                                  jstring sourcePath) {    HX_LOG_INFO("Android 模型导入请求：%s", FromJava(env, sourcePath).c_str());
     if (!g_editor || !g_editor->Ready) {
         HX_LOG_ERROR("Android 模型导入：编辑器未就绪");
         return -1;

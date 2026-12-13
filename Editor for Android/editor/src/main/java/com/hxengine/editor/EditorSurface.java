@@ -164,6 +164,9 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     }
     public void clearSceneShader() { nativeClearSceneShader(); }
     public int importModel(String sourcePath) { return nativeImportModel(sourcePath); }
+    public void setFrameAnimation(int index, String directory, int count, float fps) {
+        nativeSetFrameAnimation(index, directory, count, fps);
+    }
     public int sculpt(float x, float y, int mode, float radius, float strength) {
         return nativeSculpt(x, y, mode, radius, strength);
     }
@@ -212,6 +215,7 @@ public class EditorSurface extends SurfaceView implements SurfaceHolder.Callback
     private native void nativeSetSceneShader(String spvPath, String sourcePath);
     private native void nativeClearSceneShader();
     private native int nativeImportModel(String sourcePath);
+    private native void nativeSetFrameAnimation(int index, String directory, int count, float fps);
     private native int nativeSculpt(float x, float y, int mode, float radius, float strength);
     private native String nativeLogTail();
 }
