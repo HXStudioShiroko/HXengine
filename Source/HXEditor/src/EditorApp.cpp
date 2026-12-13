@@ -1551,6 +1551,11 @@ void EditorApp::DrawViewport() {
     if (ImGui::Button("+ 方块")) AddCube();
     ImGui::SameLine();
     if (ImGui::Button("+ 地形")) AddTerrain();
+    ImGui::SameLine();
+    if (m_selected >= 0 && m_selected < static_cast<int>(scenes.Current().Entities.size()) &&
+        scenes.Current().Entities[static_cast<size_t>(m_selected)].Terrain.Enabled) {
+        ImGui::Checkbox("地形笔刷", &m_terrainSculpt);
+    }
 
     ImGui::Separator();
     const ImVec4 activeColor(0.95f, 0.55f, 0.20f, 1.0f);
