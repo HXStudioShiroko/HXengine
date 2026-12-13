@@ -6,12 +6,36 @@ Android 触屏版 HXEngine 编辑器，包含：
 
 - **APK 甲（launcher）**：启动器，内置 APK 乙，申请安装权限并调起系统安装器。
 - **APK 乙（editor）**：Vulkan 引擎编辑器，接近桌面版的层级 / 视口 / 检查器 / 控制台布局。
-- **内置组件下载器**：JDK 21、Gradle、CMake、Android SDK Platform 34、apksigner，全部面向 ARM64/aarch64。
+- **内置组件下载器**：JDK 21、Gradle、CMake、Android SDK Platform 34，全部面向 ARM64/aarch64。APK 签名使用内置 `apksig`，不需要外部 JDK/apksigner。
 - **arm64 APK 打包器**：把当前项目打包成可独立安装的 Android arm64 APK。
 
 > 目录：`E:\AB\HXEngine\Editor\Editor for Android`
 > 引擎源码：`E:\AB\HXEngine\Editor\1.0.0`
 > Windows Editor → Android 功能对齐表：[FEATURE_PARITY.md](FEATURE_PARITY.md)
+
+## 可用性状态
+
+**可以编辑场景并导出可安装的 arm64 APK。**
+
+已在 MuMu Android 15 实测：
+
+- 打开默认 Hello Cube 场景
+- 点击层级选中对象
+- 修改位置/旋转/缩放并应用
+- `构建 APK` 生成 `/storage/emulated/0/HXEngine/demo-arm64.apk`
+- APK 在进程内用 `apksig` 签名（v1 + v2）
+- 安装导出 APK 成功并启动场景
+
+导出 APK 只包含：
+
+```text
+lib/arm64-v8a/libassimp.so
+lib/arm64-v8a/libhxruntime.so
+```
+
+没有 x86_64。
+
+> APK 签名不再依赖设备上的 JDK；之前的 Linux glibc JDK 不能直接运行在 Android bionic 上，已改为内置 `apksig`。
 
 ---
 
@@ -116,7 +140,7 @@ Android 触屏版 HXEngine 编辑器，包含：
 1. 读取内置 `assets/runtime-template.apk`（arm64 运行时模板）。
 2. 用当前项目替换模板 `assets/`。
 3. 移除 `lib/x86_64`，只保留 `lib/arm64-v8a`。
-4. 用下载的 JDK 21 aarch64 + `uber-apk-signer.jar` 签名。
+4. 用内置 `apksig` 在 ARM64 Android 进程内签名（v1 + v2），不依赖外部 JDK/apksigner。
 5. 输出：
 
 ```text
@@ -276,7 +300,7 @@ CMake 目标 `hxeditor` 由 `HX_ANDROID_EDITOR=ON` 启用。
 | 视口黑屏 | 确认设备 Vulkan 1.2；检查控制台和 logcat `HXEngine` |
 | 项目为空 | 清除编辑器数据，让默认项目重新复制 |
 | 构建输出到应用目录 | 授予“所有文件访问权限”，否则使用回退路径 |
-| 组件下载慢 | 可只安装 JDK；内置打包器签名只需要 JDK/apksigner |
+| 组件下载慢 | 构建 APK 不再依赖 JDK/apksigner；JDK 只用于可选的自举 Gradle 流程 |
 
 日志：
 

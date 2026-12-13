@@ -4,5 +4,6 @@
 .idea/
 local.properties
 *.log
+*.tar.gz
 editor/src/main/assets/runtime-template.apk
 launcher/src/main/assets/editor.apk

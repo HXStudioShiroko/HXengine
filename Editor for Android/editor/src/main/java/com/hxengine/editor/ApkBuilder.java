@@ -4,13 +4,22 @@ import android.content.Context;
 import android.os.Environment;
 import android.util.Log;
 
+import com.android.apksig.ApkSigner;
+
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.Set;
@@ -63,7 +72,8 @@ public final class ApkBuilder {
                 int total = assets.size() + 20;
                 int done = 0;
                 try (ZipFile zip = new ZipFile(template);
-                     ZipOutputStream out = new ZipOutputStream(new FileOutputStream(raw))) {
+                     CountingOutputStream counting = new CountingOutputStream(new FileOutputStream(raw));
+                     ZipOutputStream out = new ZipOutputStream(counting)) {
                     Enumeration<? extends ZipEntry> entries = zip.entries();
                     while (entries.hasMoreElements()) {
                         ZipEntry entry = entries.nextElement();
@@ -75,6 +85,21 @@ public final class ApkBuilder {
                         if (name.equals("stamp-cert-sha256")) continue;
                         ZipEntry copy = new ZipEntry(name);
                         copy.setTime(entry.getTime());
+                        int alignment = 1;
+                        if (name.equals("resources.arsc")) {
+                            alignment = 4;
+                            copy.setMethod(ZipEntry.STORED);
+                            copy.setSize(entry.getSize());
+                            copy.setCompressedSize(entry.getSize());
+                            copy.setCrc(entry.getCrc());
+                        } else if (name.startsWith("lib/")) {
+                            alignment = 4096;
+                            copy.setMethod(ZipEntry.STORED);
+                            copy.setSize(entry.getSize());
+                            copy.setCompressedSize(entry.getSize());
+                            copy.setCrc(entry.getCrc());
+                        }
+                        alignEntry(counting, copy, alignment);
                         out.putNextEntry(copy);
                         if (!entry.isDirectory()) {
                             try (InputStream in = zip.getInputStream(entry)) {
@@ -157,6 +182,13 @@ public final class ApkBuilder {
 
     private String sign(File raw, File signed) {
         try {
+            if (signWithApksig(raw, signed)) {
+                return "已生成 arm64 APK：" + signed.getAbsolutePath();
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "in-process apksig failed", error);
+        }
+        try {
             File apksigner = findApksigner();
             File java = toolchain.javaExecutable();
             if (apksigner == null || java == null) {
@@ -199,6 +231,33 @@ public final class ApkBuilder {
             return "apksigner 返回：" + result;
         } catch (Exception error) {
             return "签名失败：" + error;
+        }
+    }
+
+    private boolean signWithApksig(File raw, File signed) throws Exception {
+        try (InputStream in = context.getAssets().open("hxengine-debug.p12")) {
+            KeyStore keyStore = KeyStore.getInstance("PKCS12");
+            keyStore.load(in, "android".toCharArray());
+            String alias = null;
+            Enumeration<String> aliases = keyStore.aliases();
+            while (aliases.hasMoreElements()) {
+                String candidate = aliases.nextElement();
+                if (keyStore.isKeyEntry(candidate)) { alias = candidate; break; }
+            }
+            if (alias == null) return false;
+            PrivateKey key = (PrivateKey) keyStore.getKey(alias, "android".toCharArray());
+            Certificate certificate = keyStore.getCertificate(alias);
+            if (key == null || certificate == null) return false;
+            ApkSigner.SignerConfig signerConfig = new ApkSigner.SignerConfig.Builder(
+                    "HXEngine", key, Collections.singletonList((X509Certificate) certificate)).build();
+            ApkSigner signer = new ApkSigner.Builder(Collections.singletonList(signerConfig))
+                    .setInputApk(raw)
+                    .setOutputApk(signed)
+                    .setV1SigningEnabled(true)
+                    .setV2SigningEnabled(true)
+                    .build();
+            signer.sign();
+            return signed.isFile() && signed.length() > 0;
         }
     }
 
@@ -261,6 +320,26 @@ public final class ApkBuilder {
         }
         process.waitFor();
         return output.toString();
+    }
+
+    private static void alignEntry(CountingOutputStream counting, ZipEntry entry, int alignment) {
+        if (alignment <= 1) return;
+        int nameLength = entry.getName().getBytes(StandardCharsets.UTF_8).length;
+        long header = 30L + nameLength;
+        int padding = (int) ((alignment - ((counting.count + header) % alignment)) % alignment);
+        if (padding > 0) {
+            entry.setExtra(new byte[padding]);
+        }
+    }
+
+    private static final class CountingOutputStream extends FilterOutputStream {
+        long count;
+        CountingOutputStream(OutputStream out) { super(out); }
+        @Override public void write(int b) throws IOException { out.write(b); count++; }
+        @Override public void write(byte[] b, int off, int len) throws IOException {
+            out.write(b, off, len);
+            count += len;
+        }
     }
 
     private static void copyFile(File source, File target) throws IOException {
