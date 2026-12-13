@@ -356,7 +356,22 @@ powershell -ExecutionPolicy Bypass -File Tools/BuildWindows.ps1
 4. 运行时按 `FrameTime` 循环播放；
 5. 图片实体同样支持 Layer、缩放、点击、过场。
 
-### 6.3 地形 Heightmap\n\n- 编辑器菜单 **编辑 → 添加地形** 或层级 **+ 地形**\n- 地形实体在检查器中可设置：\n  - 分辨率（8–256 单元）\n  - 宽度 / 深度\n  - 高度缩放\n  - 地形笔刷：抬高 / 压低 / 平滑\n  - 笔刷半径、强度\n- 视口中开启地形笔刷后，**按住左键拖动**直接雕刻高度\n- 右键拖动仍可旋转编辑视角\n- 地形网格按高度图实时重建，保存到场景文件\n- 顶点法线按高度差重新计算，运行时同样渲染\n- 示例：`Samples/Terrain`\n\n### 6.4 Spine 4.2
+### 6.3 地形 Heightmap
+
+- 编辑器菜单 **编辑 → 添加地形** 或层级 **+ 地形**
+- 地形实体在检查器中可设置：
+  - 分辨率（8–256 单元）
+  - 宽度 / 深度
+  - 高度缩放
+  - 地形笔刷：抬高 / 压低 / 平滑
+  - 笔刷半径、强度
+- 视口中开启地形笔刷后，**按住左键拖动**直接雕刻高度
+- 右键拖动仍可旋转编辑视角
+- 地形网格按高度图实时重建，保存到场景文件
+- 顶点法线按高度差重新计算，运行时同样渲染
+- 示例：`Samples/Terrain`
+
+### 6.4 Spine 4.2
 
 支持：
 
@@ -644,7 +659,8 @@ HXengine/
 │  └─ DependencyInstaller/
 ├─ Installer/                      # WiX 3.14 工程
 ├─ Docs/                           # 文档与截图
-├─ Samples/HelloCube/              # 无版权素材的最小示例\n├─ Samples/Terrain/                # 高度图地形示例
+├─ Samples/HelloCube/              # 无版权素材的最小示例
+├─ Samples/Terrain/                # 高度图地形示例
 └─ README.md
 ```
 
