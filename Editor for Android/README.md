@@ -185,6 +185,15 @@ launcher/build/outputs/apk/debug/launcher-debug.apk
 
 `launcher` 的 `copyEditorApk` 任务会先构建 `editor`，再把编辑器 APK 复制到 `launcher/src/main/assets/editor.apk`。
 
+> 首次构建前，如果 `editor/src/main/assets/runtime-template.apk` 不存在，请从主工程已有的 arm64 运行时 APK 复制：
+>
+> ```powershell
+> Copy-Item "E:\AB\HXEngine\Editor\1.0.0\Dist\HXEngine-1.0.0-Android-debug.apk" `
+>   "E:\AB\HXEngine\Editor\Editor for Android\editor\src\main\assets\runtime-template.apk"
+> ```
+>
+> 或者先用主工程的 `Tools\BuildAndroid.ps1` 生成一个 arm64 运行时 APK。该模板用于内置打包器替换 assets 后重新签名，仓库不提交 48MB 二进制。
+
 安装：
 
 ```powershell
