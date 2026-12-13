@@ -62,7 +62,7 @@
         "ANDROID_PLATFORM": "android-26",
         "HX_VULKAN_VERSION": "1.2",
         "HX_BUILD_EDITOR": "OFF",
-        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_BUILD_TYPE": "Release"
       }
     }
   ],
