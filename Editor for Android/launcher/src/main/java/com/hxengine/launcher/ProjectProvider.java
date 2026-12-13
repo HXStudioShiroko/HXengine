@@ -65,7 +65,9 @@ public class ProjectProvider extends ContentProvider {
                 throw new FileNotFoundException("outside projects");
             }
             if (target.getParentFile() != null) target.getParentFile().mkdirs();
-            int flags = "w".equals(mode) ? ParcelFileDescriptor.MODE_WRITE_ONLY
+            int flags = mode != null && mode.startsWith("w")
+                    ? ParcelFileDescriptor.MODE_WRITE_ONLY | ParcelFileDescriptor.MODE_CREATE
+                            | ParcelFileDescriptor.MODE_TRUNCATE
                     : ParcelFileDescriptor.MODE_READ_ONLY;
             return ParcelFileDescriptor.open(target, flags);
         } catch (Exception error) {
