@@ -39,3 +39,7 @@ Assets/Cache/
 *.png
 !Docs/Images/*.png
 !Installer/Assets/*.png
+
+# Python
+__pycache__/
+*.pyc
