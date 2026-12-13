@@ -1,0 +1,8 @@
+﻿build/
+.gradle/
+.cxx/
+.idea/
+local.properties
+*.log
+editor/src/main/assets/runtime-template.apk
+launcher/src/main/assets/editor.apk

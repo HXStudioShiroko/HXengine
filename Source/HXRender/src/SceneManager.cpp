@@ -638,7 +638,9 @@ bool SceneManager::SaveToFile(const std::string& path) const {
 
 std::string SceneManager::DefaultScenePath() const {
 #if HX_PLATFORM_ANDROID
-    // Android reads relative paths from the APK assets via FileSystem.
+    // Runtime APK projects live in assets (relative), while the Android
+    // editor opens a real project directory with an absolute root.
+    if (!m_projectRoot.empty()) return FileSystem::Join(m_projectRoot, "Config/Scenes.hxscene");
     return "Config/Scenes.hxscene";
 #else
     if (!m_projectRoot.empty()) return FileSystem::Join(m_projectRoot, "Config/Scenes.hxscene");

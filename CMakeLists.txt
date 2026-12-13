@@ -12,6 +12,7 @@ endif()
 # Options
 # -----------------------------------------------------------------------------
 option(HX_BUILD_EDITOR        "Build HXEditor"                    ON)
+option(HX_ANDROID_EDITOR      "Build the Android editor JNI library" OFF)
 option(HX_BUILD_RUNTIME       "Build the runtime executable"       ON)
 option(HX_ENABLE_VALIDATION   "Enable Vulkan validation by default" OFF)
 option(HX_STATIC_CRT          "Link the MSVC runtime statically (self-contained tools)" ON)
@@ -91,7 +92,7 @@ if(WIN32)
 endif()
 
 find_program(HX_GLSLC NAMES glslc glslc.exe
-    HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
+    HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin" "C:/VulkanSDK/1.4.357.0/Bin")
 if(NOT HX_GLSLC AND DEFINED Vulkan_GLSLC_EXECUTABLE)
     set(HX_GLSLC "${Vulkan_GLSLC_EXECUTABLE}")
 endif()
@@ -303,4 +304,12 @@ if(HX_PLATFORM_ANDROID)
     target_link_libraries(hxruntime PRIVATE HXRuntimeLib android log vulkan)
     target_link_options(hxruntime PRIVATE "-u" "ANativeActivity_onCreate")
     set_target_properties(hxruntime PROPERTIES OUTPUT_NAME "hxruntime")
+
+    if(HX_ANDROID_EDITOR)
+        add_library(hxeditor SHARED
+            Source/HXRuntime/Android/AndroidEditor.cpp)
+        target_link_libraries(hxeditor PRIVATE HXRuntimeLib android log vulkan)
+        set_target_properties(hxeditor PROPERTIES OUTPUT_NAME "hxeditor")
+        target_compile_definitions(hxeditor PRIVATE HX_ANDROID_EDITOR=1)
+    endif()
 endif()

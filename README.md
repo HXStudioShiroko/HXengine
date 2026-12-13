@@ -591,6 +591,129 @@ adb logcat -s HXEngine:V
 - 摇杆 Y 反转
 - 屏幕方向：自动/横屏/竖屏/反向横屏/反向竖屏
 
+### 8.5 Android 自举编辑器（APK 甲 + APK 乙）
+
+<details>
+<summary>展开：触屏编辑器、GUI 文件管理器、内置组件与 arm64 打包</summary>
+
+项目：
+
+```text
+E:\AB\HXEngine\Editor\Editor for Android
+```
+
+结构：
+
+- **APK 甲 `com.hxengine.launcher`**：启动器，内置 APK 乙，申请安装权限并调起系统安装器。
+- **APK 乙 `com.hxengine.editor`**：Android 触屏编辑器。
+- **APK 甲项目目录**：`/data/data/com.hxengine.launcher/files/projects/`
+- **编辑器工作副本**：`/data/data/com.hxengine.editor/files/projects/demo/`
+- 两者通过 `ProjectProvider` 同步，因为 Android 沙箱禁止跨应用直接访问私有目录。
+
+#### 界面
+
+```
+┌────────────┬──────────────────────────────────────┬────────────┐
+│   层级      │ 工具条：保存 构建 组件 导入 使用说明   │   检查器    │
+│            ├──────────────────────────────────────┤            │
+│ 场景对象列表 │          Vulkan 视口                  │ 位置 X/Y/Z  │
+│            │                                      │ 缩放 X/Y/Z  │
+│ +方块 +地形 │                                      │ 应用变换    │
+│            ├──────────────────────────────────────┤            │
+│            │ 控制台：操作 / 构建 / 工具日志          │ 地形/摄像机 │
+└────────────┴──────────────────────────────────────┴────────────┘
+```
+
+- 点击层级/视口选择对象。
+- 长按视口对象后拖动：按移动/高度/旋转模式编辑。
+- 单指拖动空白处旋转视角，双指捏合缩放。
+- 右侧检查器可直接输入位置/缩放并应用。
+- 深色面板 + 控制台贴近桌面 HXEditor 布局。
+
+#### GUI 文件管理器
+
+顶部 **导入** 打开内置文件管理器：
+
+- 可浏览项目目录、应用私有目录、`/storage/emulated/0`
+- 支持上级、目录进入、文件大小显示
+- 选择文件后复制到 `<项目>/Assets/Imported/`
+- 任意文件类型均可导入，重名自动追加序号
+- 控制台显示导入路径
+
+#### 自举组件
+
+顶部 **组件** 下载到：
+
+```text
+/data/data/com.hxengine.editor/files/toolchain/
+```
+
+包括 JDK 21、Gradle、CMake、Android SDK Platform 34、Build-Tools 34、NDK r27c。
+
+> **Android arm64 自举限制**：Google 官方 NDK/Build-Tools 的 Linux 包是 x86_64 主机程序，arm64 Android 不能直接执行。
+> 因此内置 APK 打包器使用：
+> - 预编译 arm64 运行时模板
+> - JDK 21 aarch64
+> - `apksigner.jar`（Java，平台无关）
+> - Java ZIP 重打包
+>
+> 输出仍然只包含 `lib/arm64-v8a`，即 **Android arm64 APK**。
+
+#### 构建 Android 编辑器
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.11.10-hotspot"
+$env:ANDROID_HOME = "C:\android-sdk"
+$env:ANDROID_NDK_ROOT = "E:\android-ndk-r27c"
+
+cd "E:\AB\HXEngine\Editor\Editor for Android"
+C:\gradle-8.7\gradle-8.7\bin\gradle.bat --no-daemon `
+  "-Dorg.gradle.java.home=$env:JAVA_HOME" `
+  :launcher:assembleDebug
+```
+
+产物：
+
+```text
+editor/build/outputs/apk/debug/editor-debug.apk
+launcher/build/outputs/apk/debug/launcher-debug.apk
+```
+
+安装启动器：
+
+```powershell
+adb install -r launcher/build/outputs/apk/debug/launcher-debug.apk
+```
+
+打开启动器 → **安装 / 启动内置编辑器** → 允许未知来源 → 系统安装器确认。
+
+编辑器的原生桥接代码在：
+
+```text
+Source/HXRuntime/Android/AndroidEditor.cpp
+```
+
+CMake 选项：
+
+```text
+-DHX_ANDROID_EDITOR=ON
+```
+
+完整说明见：
+
+```text
+Editor for Android/README.md
+```
+
+当前边界：
+
+- 已实现层级/视口/检查器/控制台、触屏选择/拖动、地形生成、导入、保存、arm64 打包。
+- 桌面版全部 ImGui 面板（资源拖拽、完整动画/Shader 编辑器、打包向导）尚未逐项移植。
+- Android 版 Assimp/PMX/FBX 导入尚未启用；文件管理器先负责把资源放入项目。
+- 官方 Build-Tools/NDK 不能在 arm64 Android 执行，见上文自举限制。
+
+</details>
+
 ---
 
 ## 9. 打包

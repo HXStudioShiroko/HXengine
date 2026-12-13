@@ -1,0 +1,658 @@
+package com.hxengine.editor;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * Android editor shell laid out like the desktop HXEditor:
+ *
+ *   [ hierarchy ] [ viewport + toolbar + console ] [ inspector ]
+ *
+ * The viewport is native Vulkan; all touch-first chrome is Android Views.
+ */
+public class MainActivity extends Activity implements EditorSurface.Listener {
+    private static final int BG = Color.rgb(24, 27, 34);
+    private static final int PANEL = Color.rgb(31, 35, 44);
+    private static final int HEADER = Color.rgb(42, 47, 59);
+    private static final int TEXT = Color.rgb(228, 232, 240);
+    private static final int MUTED = Color.rgb(148, 160, 178);
+    private static final int ACCENT = Color.rgb(240, 166, 90);
+    private static final int REQUEST_IMPORT = 2001;
+
+    private LinearLayout root;
+    private EditorSurface surface;
+    private LinearLayout hierarchyList;
+    private LinearLayout inspectorBody;
+    private TextView consoleText;
+    private TextView statusText;
+    private TextView selectionText;
+    private EditText posX, posY, posZ, scaleX, scaleY, scaleZ;
+    private File projectDir;
+    private int dragMode = 0;
+    private int selected = -1;
+    private boolean dragging = false;
+    private GestureDetector gestures;
+    private ScaleGestureDetector scaleGestures;
+    private String hierarchySignature = "";
+    private String console = "";
+    private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        enterFullscreen();
+        try {
+            projectDir = ProjectStore.ensureDefaultProject(this);
+        } catch (Exception error) {
+            Toast.makeText(this, "项目初始化失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setBackgroundColor(BG);
+
+        root.addView(buildHierarchy(), new LinearLayout.LayoutParams(
+                dp(230), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setBackgroundColor(BG);
+        center.addView(buildToolbar(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        surface = new EditorSurface(this, projectDir.getAbsolutePath(), this);
+        center.addView(surface, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        center.addView(buildConsole(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(128)));
+        root.addView(center, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        root.addView(buildInspector(), new LinearLayout.LayoutParams(
+                dp(300), ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        installGestures();
+
+        surface.postDelayed(new Runnable() {
+            @Override public void run() {
+                refreshInfo();
+                surface.postDelayed(this, 400);
+            }
+        }, 400);
+    }
+
+    private View buildHierarchy() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(PANEL);
+        panel.addView(header("层级"), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(dp(6), dp(4), dp(6), dp(4));
+        actions.addView(smallButton("+ 方块", v -> addCube()));
+        actions.addView(smallButton("+ 地形", v -> showTerrainDialog()));
+        panel.addView(actions);
+
+        ScrollView scroll = new ScrollView(this);
+        hierarchyList = new LinearLayout(this);
+        hierarchyList.setOrientation(LinearLayout.VERTICAL);
+        hierarchyList.setPadding(dp(4), dp(4), dp(4), dp(4));
+        scroll.addView(hierarchyList);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView hint = new TextView(this);
+        hint.setText("点击选中\n长按视口中的对象后拖动");
+        hint.setTextColor(MUTED);
+        hint.setTextSize(10);
+        hint.setPadding(dp(8), dp(4), dp(8), dp(8));
+        panel.addView(hint);
+        return panel;
+    }
+
+    private View buildToolbar() {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setBackgroundColor(HEADER);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(6), 0, dp(6), 0);
+        bar.addView(smallButton("保存", v -> {
+            if (surface != null) surface.save();
+            ProjectStore.syncBack(this, projectDir);
+            log("场景已保存");
+        }));
+        bar.addView(smallButton("构建 APK", v -> buildApk()));
+        bar.addView(smallButton("组件", v -> showToolchainDialog()));
+        bar.addView(smallButton("导入", v -> openImportBrowser()));
+        bar.addView(smallButton("使用说明", v -> showHelp()));
+        bar.addView(smallButton("重置视角", v -> resetCamera()));
+        bar.addView(smallButton("移动", v -> { dragMode = 0; log("拖动模式：移动"); }));
+        bar.addView(smallButton("高度", v -> { dragMode = 1; log("拖动模式：高度"); }));
+        bar.addView(smallButton("旋转", v -> { dragMode = 2; log("拖动模式：旋转"); }));
+        scroll.addView(bar);
+        return scroll;
+    }
+
+    private View buildConsole() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(PANEL);
+        panel.addView(header("控制台"), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
+        ScrollView scroll = new ScrollView(this);
+        consoleText = new TextView(this);
+        consoleText.setTextColor(Color.rgb(185, 225, 185));
+        consoleText.setTypeface(Typeface.MONOSPACE);
+        consoleText.setTextSize(10);
+        consoleText.setPadding(dp(8), dp(4), dp(8), dp(4));
+        consoleText.setText("HXEngine 编辑器控制台\n");
+        scroll.addView(consoleText);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return panel;
+    }
+
+    private View buildInspector() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(PANEL);
+        panel.addView(header("检查器"), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        ScrollView scroll = new ScrollView(this);
+        inspectorBody = new LinearLayout(this);
+        inspectorBody.setOrientation(LinearLayout.VERTICAL);
+        inspectorBody.setPadding(dp(10), dp(6), dp(10), dp(10));
+
+        statusText = new TextView(this);
+        statusText.setTextColor(ACCENT);
+        statusText.setTextSize(11);
+        statusText.setText("点击视口选择对象");
+        inspectorBody.addView(statusText);
+
+        selectionText = new TextView(this);
+        selectionText.setTextColor(TEXT);
+        selectionText.setTextSize(11);
+        selectionText.setPadding(0, dp(4), 0, dp(8));
+        selectionText.setText("未选中对象");
+        inspectorBody.addView(selectionText);
+
+        inspectorBody.addView(section("变换"));
+        posX = numberField("0"); posY = numberField("0"); posZ = numberField("0");
+        scaleX = numberField("1"); scaleY = numberField("1"); scaleZ = numberField("1");
+        inspectorBody.addView(vecRow("位置 X", posX, "Y", posY, "Z", posZ));
+        inspectorBody.addView(vecRow("缩放 X", scaleX, "Y", scaleY, "Z", scaleZ));
+        Button apply = smallButton("应用变换", v -> applyTransform());
+        inspectorBody.addView(apply);
+
+        inspectorBody.addView(section("地形"));
+        Button terrain = smallButton("添加地形…", v -> showTerrainDialog());
+        inspectorBody.addView(terrain);
+
+        inspectorBody.addView(section("摄像机"));
+        TextView cameraHint = new TextView(this);
+        cameraHint.setTextColor(MUTED);
+        cameraHint.setTextSize(10);
+        cameraHint.setText("双指缩放；单指拖动旋转视角；\n长按对象后按当前模式拖动。");
+        inspectorBody.addView(cameraHint);
+
+        scroll.addView(inspectorBody);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return panel;
+    }
+
+    private void installGestures() {
+        gestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { return true; }
+            @Override public void onLongPress(MotionEvent e) {
+                if (surface == null) return;
+                dragging = true;
+                surface.beginDrag(e.getX(), e.getY(), dragMode);
+                log(dragMode == 1 ? "长按：调整高度" : (dragMode == 2 ? "长按：旋转" : "长按：移动"));
+                refreshInfo();
+            }
+            @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
+                if (surface == null) return true;
+                if (dragging) surface.drag(-dx, -dy);
+                else surface.orbit(-dx, -dy);
+                return true;
+            }
+            @Override public boolean onSingleTapUp(MotionEvent e) {
+                if (surface == null) return true;
+                dragging = false;
+                surface.tap(e.getX(), e.getY());
+                refreshInfo();
+                return true;
+            }
+        });
+        scaleGestures = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector detector) {
+                if (surface != null) surface.zoom(detector.getScaleFactor() - 1.0f);
+                return true;
+            }
+        });
+        surface.setOnTouchListener((view, event) -> {
+            if (event.getPointerCount() > 1) {
+                dragging = false;
+                scaleGestures.onTouchEvent(event);
+            }
+            gestures.onTouchEvent(event);
+            return true;
+        });
+    }
+
+    private void addCube() {
+        if (surface == null) return;
+        int index = surface.addCube();
+        selected = index;
+        refreshInfo();
+        log("添加方块 #" + index);
+    }
+
+    private void showTerrainDialog() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(18), dp(6), dp(18), 0);
+        EditText resolution = numberField("64");
+        EditText width = numberField("40");
+        EditText depth = numberField("40");
+        EditText height = numberField("4");
+        layout.addView(label("分辨率（8-256 单元）")); layout.addView(resolution);
+        layout.addView(label("宽度")); layout.addView(width);
+        layout.addView(label("深度")); layout.addView(depth);
+        layout.addView(label("高度缩放")); layout.addView(height);
+        new AlertDialog.Builder(this)
+                .setTitle("新建地形")
+                .setView(layout)
+                .setPositiveButton("生成", (dialog, which) -> {
+                    if (surface == null) return;
+                    selected = surface.addTerrain(parseInt(resolution, 64), parseFloat(width, 40),
+                            parseFloat(depth, 40), parseFloat(height, 4));
+                    refreshInfo();
+                    log("生成地形 #" + selected);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void applyTransform() {
+        if (surface == null || selected < 0) return;
+        surface.setPosition(selected, parseFloat(posX, 0), parseFloat(posY, 0), parseFloat(posZ, 0));
+        surface.setScale(selected, parseFloat(scaleX, 1), parseFloat(scaleY, 1), parseFloat(scaleZ, 1));
+        log("应用变换：对象 #" + selected);
+        refreshInfo();
+    }
+
+    private void resetCamera() {
+        // Re-selecting and a small orbit is not a true reset; native handles
+        // the scene camera reset through the next JNI method.
+        if (surface != null) surface.resetCamera();
+        log("重置编辑器视角");
+    }
+
+    private void openImportBrowser() {
+        Intent intent = new Intent(this, FileBrowserActivity.class);
+        intent.putExtra(FileBrowserActivity.EXTRA_START, projectDir.getAbsolutePath());
+        startActivityForResult(intent, REQUEST_IMPORT);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_IMPORT || resultCode != RESULT_OK || data == null) return;
+        String path = data.getStringExtra(FileBrowserActivity.EXTRA_PATH);
+        if (path == null) return;
+        File source = new File(path);
+        File directory = new File(projectDir, "Assets/Imported");
+        if (!directory.exists()) directory.mkdirs();
+        File target = new File(directory, source.getName());
+        int suffix = 1;
+        while (target.exists()) {
+            target = new File(directory, source.getName() + "." + suffix++);
+        }
+        try {
+            copyFile(source, target);
+            log("已导入：" + source.getAbsolutePath() + " → " + target.getAbsolutePath());
+            Toast.makeText(this, "已导入到项目 Assets/Imported", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            log("导入失败：" + error);
+            Toast.makeText(this, "导入失败：" + error, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static void copyFile(File source, File target) throws Exception {
+        try (java.io.InputStream in = new java.io.FileInputStream(source);
+             java.io.OutputStream out = new java.io.FileOutputStream(target)) {
+            byte[] buffer = new byte[128 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        }
+    }
+
+    private void showHelp() {
+        String text = "HXEngine Android 编辑器\n\n"
+                + "【布局】\n"
+                + "左侧：场景层级，点击选中对象。\n"
+                + "中间：Vulkan 视口 + 顶部工具条 + 下方控制台。\n"
+                + "右侧：检查器，编辑选中对象的 X/Y/Z 与缩放。\n\n"
+                + "【触屏】\n"
+                + "点击视口：拾取对象。\n"
+                + "长按对象后拖动：按“移动 / 高度 / 旋转”模式编辑。\n"
+                + "单指拖动空白处：旋转视角。\n"
+                + "双指缩放：前后移动视角。\n\n"
+                + "【文件导入】\n"
+                + "点击顶部“导入”，在内置 GUI 文件管理器中浏览项目、应用目录或内部存储，"
+                + "选择文件后复制到项目 Assets/Imported。\n\n"
+                + "【构建】\n"
+                + "点击“构建 APK”输出 arm64 APK 到 /storage/emulated/0/HXEngine/。\n"
+                + "首次使用需在“组件”中安装 JDK 21 等组件；官方 x86_64 SDK 主机工具"
+                + "不能在 arm64 Android 上直接执行，内置打包器使用预编译 arm64 运行时模板。\n";
+        new AlertDialog.Builder(this)
+                .setTitle("使用说明")
+                .setMessage(text)
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    private void showToolchainDialog() {
+        ToolchainManager manager = new ToolchainManager(this);
+        StringBuilder text = new StringBuilder("安装目录：\n" + manager.root() + "\n\n");
+        for (ToolchainManager.Component component : ToolchainManager.COMPONENTS) {
+            text.append(manager.isInstalled(component.id) ? "✓ " : "○ ")
+                    .append(component.label).append('\n');
+        }
+        if (!manager.hostWarning().isEmpty()) text.append('\n').append(manager.hostWarning());
+        new AlertDialog.Builder(this)
+                .setTitle("自举组件")
+                .setMessage(text.toString())
+                .setPositiveButton("下载/解压", (dialog, which) -> {
+                    AlertDialog progress = new AlertDialog.Builder(this)
+                            .setTitle("安装组件").setMessage("准备中…").setCancelable(false).create();
+                    progress.show();
+                    manager.downloadAll(new ToolchainManager.Progress() {
+                        @Override public void onProgress(String message, int percent) {
+                            runOnUiThread(() -> progress.setMessage(message + "\n" + percent + "%"));
+                        }
+                        @Override public void onFinished(boolean success, String message) {
+                            runOnUiThread(() -> {
+                                progress.dismiss();
+                                log(message);
+                                new AlertDialog.Builder(MainActivity.this)
+                                        .setTitle(success ? "完成" : "失败")
+                                        .setMessage(message).setPositiveButton("好", null).show();
+                            });
+                        }
+                    });
+                })
+                .setNegativeButton("关闭", null).show();
+    }
+
+    private void buildApk() {
+        if (projectDir == null) return;
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "未授予内部存储权限，将输出到应用外部目录", Toast.LENGTH_LONG).show();
+            }
+        }
+        AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle("构建 Android arm64 APK").setMessage("准备打包…").setCancelable(false).create();
+        progress.show();
+        new ApkBuilder(this).build(projectDir, new ApkBuilder.Progress() {
+            @Override public void onProgress(String message, int percent) {
+                runOnUiThread(() -> progress.setMessage(message + "\n" + percent + "%"));
+            }
+            @Override public void onFinished(boolean success, String message, File output) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    log(message);
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(success ? "构建完成" : "构建未完成")
+                            .setMessage(message + (output == null ? "" : "\n\n" + output.getAbsolutePath()))
+                            .setPositiveButton("好", null).show();
+                });
+            }
+        });
+    }
+
+    private void refreshInfo() {
+        if (surface == null) return;
+        String raw = surface.info();
+        if (raw == null) return;
+        try {
+            JSONObject object = new JSONObject(raw);
+            if (!object.optBoolean("ready")) return;
+            String scene = object.optString("scene", "场景");
+            selected = object.optInt("selected", -1);
+            JSONArray entities = object.optJSONArray("entities");
+            if (entities == null) return;
+            String signature = scene + "|" + selected + "|";
+            for (int i = 0; i < entities.length(); ++i) signature += entities.getJSONObject(i).optString("name") + ",";
+            if (!signature.equals(hierarchySignature)) {
+                hierarchySignature = signature;
+                rebuildHierarchy(entities);
+            }
+            if (selected >= 0 && selected < entities.length()) {
+                JSONObject entity = entities.getJSONObject(selected);
+                selectionText.setText("对象：" + entity.optString("name") + "\n索引：" + selected
+                        + (entity.optInt("terrain", 0) == 1 ? "（地形）" : ""));
+                statusText.setText("场景：" + scene);
+                if (!posX.hasFocus()) posX.setText(String.format(Locale.US, "%.2f", entity.optDouble("x")));
+                if (!posY.hasFocus()) posY.setText(String.format(Locale.US, "%.2f", entity.optDouble("y")));
+                if (!posZ.hasFocus()) posZ.setText(String.format(Locale.US, "%.2f", entity.optDouble("z")));
+                if (!scaleX.hasFocus()) scaleX.setText(String.format(Locale.US, "%.2f", entity.optDouble("sx")));
+                if (!scaleY.hasFocus()) scaleY.setText(String.format(Locale.US, "%.2f", entity.optDouble("sy")));
+                if (!scaleZ.hasFocus()) scaleZ.setText(String.format(Locale.US, "%.2f", entity.optDouble("sz")));
+            } else {
+                selectionText.setText("未选中对象");
+                statusText.setText("场景：" + scene);
+            }
+        } catch (Exception error) {
+            statusText.setText("场景信息错误：" + error.getMessage());
+        }
+    }
+
+    private void rebuildHierarchy(JSONArray entities) {
+        hierarchyList.removeAllViews();
+        for (int i = 0; i < entities.length(); ++i) {
+            try {
+                JSONObject entity = entities.getJSONObject(i);
+                TextView row = new TextView(this);
+                row.setText((i == selected ? "▶ " : "   ") + entity.optString("name"));
+                row.setTextColor(i == selected ? ACCENT : TEXT);
+                row.setTextSize(12);
+                row.setPadding(dp(8), dp(8), dp(8), dp(8));
+                row.setBackgroundColor(i == selected ? Color.rgb(58, 52, 40) : Color.TRANSPARENT);
+                final int index = i;
+                row.setOnClickListener(v -> {
+                    if (surface != null) surface.setSelected(index);
+                    refreshInfo();
+                    log("选中对象 #" + index);
+                });
+                hierarchyList.addView(row);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void log(String message) {
+        console += "[" + clock.format(new Date()) + "] " + message + "\n";
+        String[] lines = console.split("\n");
+        if (lines.length > 120) {
+            StringBuilder builder = new StringBuilder();
+            for (int i = lines.length - 120; i < lines.length; ++i) builder.append(lines[i]).append('\n');
+            console = builder.toString();
+        }
+        if (consoleText != null) consoleText.setText(console);
+    }
+
+    private TextView header(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(TEXT);
+        view.setTextSize(13);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setPadding(dp(10), 0, 0, 0);
+        view.setBackgroundColor(HEADER);
+        return view;
+    }
+
+    private TextView section(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(ACCENT);
+        view.setTextSize(11);
+        view.setPadding(0, dp(10), 0, dp(2));
+        return view;
+    }
+
+    private Button smallButton(String text, View.OnClickListener action) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        button.setTextColor(TEXT);
+        button.setBackgroundColor(Color.rgb(55, 61, 75));
+        button.setPadding(dp(8), 0, dp(8), 0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setOnClickListener(action);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+        params.setMargins(dp(2), dp(4), dp(2), dp(4));
+        button.setLayoutParams(params);
+        return button;
+    }
+
+    private EditText numberField(String value) {
+        EditText field = new EditText(this);
+        field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        field.setText(value);
+        field.setTextColor(TEXT);
+        field.setTextSize(11);
+        field.setBackgroundColor(Color.rgb(42, 47, 59));
+        field.setPadding(dp(4), 0, dp(4), 0);
+        return field;
+    }
+
+    private View vecRow(String l1, EditText f1, String l2, EditText f2, String l3, EditText f3) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(tinyLabel(l1));
+        row.addView(f1, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        row.addView(tinyLabel(l2));
+        row.addView(f2, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        row.addView(tinyLabel(l3));
+        row.addView(f3, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        return row;
+    }
+
+    private TextView tinyLabel(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(MUTED);
+        view.setTextSize(9);
+        return view;
+    }
+
+    private TextView label(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(MUTED);
+        return view;
+    }
+
+    private static int parseInt(EditText field, int fallback) {
+        try { return Integer.parseInt(field.getText().toString().trim()); }
+        catch (Exception ignored) { return fallback; }
+    }
+
+    private static float parseFloat(EditText field, float fallback) {
+        try { return Float.parseFloat(field.getText().toString().trim()); }
+        catch (Exception ignored) { return fallback; }
+    }
+
+    private void enterFullscreen() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    @Override public void onEditorSurfaceReady() {
+        runOnUiThread(() -> {
+            statusText.setText("Vulkan 视口已就绪");
+            log("Vulkan 编辑器初始化完成");
+            refreshInfo();
+        });
+    }
+
+    @Override public void onEditorSurfaceFailed(String message) {
+        runOnUiThread(() -> {
+            statusText.setText(message);
+            log("初始化失败：" + message);
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        });
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        enterFullscreen();
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void toast(String text) {
+        runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
+    }
+}
