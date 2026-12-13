@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  HXEngine 1.0.0 - Android APK build / install helper
 #  Usage:
 #    powershell -ExecutionPolicy Bypass -File Tools\BuildAndroid.ps1
@@ -189,6 +189,8 @@ try {
     Write-Output "任务：$task"
     Write-Output "---- Gradle 输出开始 ----"
 
+    & $gradle --stop 2>&1 | Out-Null
+    $env:GRADLE_OPTS = "-Dorg.gradle.java.home=$env:JAVA_HOME"
     & $gradle -p $androidDir --no-daemon "-Dorg.gradle.java.home=$env:JAVA_HOME" $task
     $gradleExit = $LASTEXITCODE
     Write-Output "---- Gradle 输出结束（退出码 $gradleExit）----"
