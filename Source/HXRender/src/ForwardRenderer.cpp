@@ -1156,6 +1156,9 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
                                 nullptr);
 
         Mat4 model = entity.WorldMatrix();
+        if (scene.Is2D) {
+            model = model * Mat4::Scale(Vec3{entity.RectSize.x, entity.RectSize.y, 1.0f});
+        }
         if (scene.Is2D) model = Mat4::Translation(Vec3{0.0f, 0.0f, static_cast<float>(entity.Layer) * 0.01f}) * model;
         PushConstants push{model, entity.Color,
                            Vec4{entity.Metallic, entity.Roughness, entity.ToonThreshold,

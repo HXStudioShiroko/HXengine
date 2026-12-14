@@ -12,7 +12,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 16;
+constexpr uint32_t kSceneVersion = 17;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -330,7 +330,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 16)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 17)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -547,6 +547,15 @@ bool SceneManager::LoadFromFile(const std::string& path) {
             if (version >= 16) {
                 if (!reader.Read(entity.Parent)) return false;
             }
+            if (version >= 17) {
+                int32_t interactable = 1;
+                if (!reader.Read(entity.RectSize.x)) return false;
+                if (!reader.Read(entity.RectSize.y)) return false;
+                if (!reader.Read(entity.Pivot.x)) return false;
+                if (!reader.Read(entity.Pivot.y)) return false;
+                if (!reader.Read(interactable)) return false;
+                entity.Interactable = interactable != 0;
+            }
             scene.Entities.push_back(std::move(entity));
         }
         loaded.push_back(std::move(scene));
@@ -669,6 +678,11 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             WriteValue(data, entity.ToonThreshold);
             WriteValue(data, static_cast<int32_t>(entity.Toon ? 1 : 0));
             WriteValue(data, entity.Parent);
+            WriteValue(data, entity.RectSize.x);
+            WriteValue(data, entity.RectSize.y);
+            WriteValue(data, entity.Pivot.x);
+            WriteValue(data, entity.Pivot.y);
+            WriteValue(data, static_cast<int32_t>(entity.Interactable ? 1 : 0));
         }
     }
 

@@ -1838,7 +1838,10 @@ void EditorApp::DrawInspector() {
         InputTextString("贴图资源", entity.TextureAsset);
         if (scene.Is2D) {
             if (ImGui::DragInt("遮挡层级（Layer）", &entity.Layer, 1.0f, -1000, 1000)) m_sceneDirty = true;
-            ImGui::TextDisabled("Layer 越小越靠后；图片按钮可设置目标场景和点击过场。");
+            if (ImGui::DragFloat2("RectTransform 尺寸", &entity.RectSize.x, 0.01f, 0.01f, 10000.0f)) m_sceneDirty = true;
+            if (ImGui::DragFloat2("Pivot", &entity.Pivot.x, 0.01f, 0.0f, 1.0f)) m_sceneDirty = true;
+            if (ImGui::Checkbox("可点击", &entity.Interactable)) m_sceneDirty = true;
+            ImGui::TextDisabled("Layer 越小越靠后；RectTransform 参与 2D 命中测试。");
         }
         if (entity.FrameCount > 0) {
             ImGui::Text("序列帧：%d 帧 @ %.1f FPS", entity.FrameCount, entity.FrameFps);
@@ -2418,10 +2421,13 @@ int EditorApp::PickEntity(float mouseX, float mouseY, float imageX, float imageY
         for (int i = 0; i < static_cast<int>(scene.Entities.size()); ++i) {
             const Entity& entity = scene.Entities[static_cast<size_t>(i)];
             if (entity.ModelAsset.size() > 0) continue;
-            const float halfW = std::abs(entity.Scale.x) * 0.5f;
-            const float halfH = std::abs(entity.Scale.y) * 0.5f;
-            if (worldX >= entity.Position.x - halfW && worldX <= entity.Position.x + halfW &&
-                worldY >= entity.Position.y - halfH && worldY <= entity.Position.y + halfH &&
+            if (!entity.Interactable) continue;
+            const float rectW = std::abs(entity.Scale.x) * std::max(0.01f, entity.RectSize.x);
+            const float rectH = std::abs(entity.Scale.y) * std::max(0.01f, entity.RectSize.y);
+            const float left = entity.Position.x - entity.Pivot.x * rectW;
+            const float bottom = entity.Position.y - entity.Pivot.y * rectH;
+            if (worldX >= left && worldX <= left + rectW &&
+                worldY >= bottom && worldY <= bottom + rectH &&
                 entity.Layer >= bestLayer) {
                 best = i;
                 bestLayer = entity.Layer;

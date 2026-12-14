@@ -86,6 +86,9 @@ struct Entity {
     TerrainData Terrain;
     // 2D canvas draw order: lower layers are behind higher layers.
     int Layer = 0;
+    Vec2 RectSize{1.0f, 1.0f};
+    Vec2 Pivot{0.5f, 0.5f};
+    bool Interactable = true;
 
     // Imported assets, relative to the project root. Empty ModelAsset means the
     // built-in cube; an image can be rendered as a textured quad.
