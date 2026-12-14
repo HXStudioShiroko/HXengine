@@ -352,7 +352,7 @@ HXEditor.exe --skeletal-import D:\character.pmx
 - **高级 / 骨骼绑定**：增删骨骼、改名、改父级、绑定三角面、权重。
 - **三角面 / 直接建模**：选择三角面、拖顶点、拆分为 3 个面、删除、翻转法线。
 - **导入**：FBX / PMX / PMD / glTF / GLB / DAE / OBJ，依赖 `Tools/assimp/Assimp64.dll`。
-- **保存**：`.hxskeledit`（可继续编辑）；运行时 `.hxskel` 是烘焙逐帧格式。
+- **保存**：`.hxskeledit`（可继续编辑）；工具栏“导出运行时 .hxskel...”按 30 FPS 烘焙逐帧格式。
 
 完整图文手册：
 

@@ -3635,6 +3635,7 @@ void EditorApp::DrawHelpWindow() {
             ImGui::BulletText("选择三角面后，选目标骨骼和权重，点击“把选中三角面绑定到骨骼”。");
             ImGui::SeparatorText("三角面 / 建模");
             ImGui::BulletText("左键点选三角面；拖拽顶点坐标直接改形；拆分为 3 个三角面、删除面、翻转法线。");
+            ImGui::BulletText("工具栏“导出运行时 .hxskel...”会按当前动画 30 FPS 烘焙逐帧顶点。");
             ImGui::TextWrapped("完整图文手册：Docs/SkeletalAnimationEditor.md；"
                               "总体手册：Docs/USER_MANUAL.md。");
             ImGui::SeparatorText("导入");

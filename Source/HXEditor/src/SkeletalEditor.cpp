@@ -885,10 +885,22 @@ bool SkeletalEditor::ExportRuntimeSkeletal(const std::string& path, std::string&
         SampleAnimation(time, poses);
         ApplyPoseToBones(poses);
         const std::vector<Vec3> skinned = SkinnedPositions();
+        std::vector<Mat4> worlds(m_bones.size());
+        for (size_t b = 0; b < m_bones.size(); ++b) worlds[b] = BoneWorldMatrix(static_cast<int>(b));
         for (size_t i = 0; i < m_vertices.size(); ++i) {
             Vertex vertex;
             vertex.Position = i < skinned.size() ? skinned[i] : m_vertices[i].Position;
-            vertex.Normal = m_vertices[i].Normal;
+            const int b0 = std::clamp(m_vertices[i].Bone0, 0, std::max(0, static_cast<int>(m_bones.size()) - 1));
+            const int b1 = std::clamp(m_vertices[i].Bone1, 0, std::max(0, static_cast<int>(m_bones.size()) - 1));
+            const Vec3 n0 = worlds.empty()
+                                ? m_vertices[i].Normal
+                                : (worlds[b0] * m_bones[b0].InverseBind).TransformDirection(m_vertices[i].Normal);
+            const Vec3 n1 = worlds.empty()
+                                ? m_vertices[i].Normal
+                                : (worlds[b1] * m_bones[b1].InverseBind).TransformDirection(m_vertices[i].Normal);
+            vertex.Normal = Normalize(n0 * std::max(0.0f, m_vertices[i].Weight0) +
+                                      n1 * std::max(0.0f, m_vertices[i].Weight1));
+            if (Length(vertex.Normal) < 1e-5f) vertex.Normal = Vec3{0, 1, 0};
             vertex.UV = m_vertices[i].UV;
             put(&vertex, sizeof(Vertex));
         }
