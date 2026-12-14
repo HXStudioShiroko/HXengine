@@ -9,6 +9,8 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Geometry/Plane.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -76,6 +78,7 @@ struct PhysicsWorld::Impl {
     ObjectVsBroadPhaseLayerFilterImpl ObjectVsBroadPhase;
     ObjectLayerPairFilterImpl ObjectPair;
     PhysicsSystem System;
+    Ref<CharacterVirtual> Character;
     std::vector<BodyID> Bodies;
     bool Initialized = false;
     bool Registered = false;
@@ -164,6 +167,25 @@ bool PhysicsWorld::Raycast(const Vec3& origin, const Vec3& direction, float maxD
     distance = result.mFraction * maxDistance;
     hit = origin + normalized * distance;
     return true;
+}
+
+void PhysicsWorld::UpdateCharacter(const Vec3& position, const Vec3& velocity, const Vec3& gravity,
+                                   float deltaSeconds, Vec3& outPosition, bool& grounded) {
+    if (!m_impl || !m_impl->Initialized) return;
+    if (!m_impl->Character) {
+        Ref<CharacterVirtualSettings> settings = new CharacterVirtualSettings();
+        settings->mShape = new CapsuleShape(0.6f, 0.35f);
+        settings->mMaxSlopeAngle = JPH::DegreesToRadians(45.0f);
+        settings->mSupportingVolume = Plane(JPH::Vec3::sAxisY(), -0.35f);
+        m_impl->Character = new CharacterVirtual(settings, RVec3(position.x, position.y, position.z),
+                                                  Quat::sIdentity(), &m_impl->System);
+    }
+    m_impl->Character->SetLinearVelocity(ToJolt(velocity));
+    CharacterVirtual::ExtendedUpdateSettings updateSettings;
+    m_impl->Character->ExtendedUpdate(deltaSeconds, ToJolt(gravity), updateSettings, BroadPhaseLayerFilter(),
+                                      ObjectLayerFilter(), BodyFilter(), ShapeFilter(), m_impl->Temp);
+    outPosition = FromJolt(m_impl->Character->GetPosition());
+    grounded = m_impl->Character->IsSupported();
 }
 
 void PhysicsWorld::Update(Scene& scene, float deltaSeconds) {    if (!m_impl || !m_impl->Initialized || !scene.PhysicsEnabled) return;

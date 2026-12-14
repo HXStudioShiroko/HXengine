@@ -15,6 +15,8 @@ public:
     void Reset(Scene& scene);
     bool Raycast(const Vec3& origin, const Vec3& direction, float maxDistance, Vec3& hit,
                  float& distance) const;
+    void UpdateCharacter(const Vec3& position, const Vec3& velocity, const Vec3& gravity, float deltaSeconds,
+                         Vec3& outPosition, bool& grounded);
 
 private:
     struct Impl;

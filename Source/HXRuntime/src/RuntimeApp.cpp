@@ -98,50 +98,15 @@ void RuntimeApp::UpdateGameCamera(Scene& scene, float deltaSeconds) {
             m_cameraGrounded = false;
         }
 
-        camera.FreeEye += m_cameraVelocity * deltaSeconds;
+        Vec3 characterCenter{camera.FreeEye.x, camera.FreeEye.y - scene.CameraHeight * 0.5f, camera.FreeEye.z};
+        Vec3 characterOut;
+        bool characterGrounded = false;
+        m_physics.UpdateCharacter(characterCenter, m_cameraVelocity, scene.Gravity, deltaSeconds, characterOut,
+                                  characterGrounded);
+        camera.FreeEye = {characterOut.x, characterOut.y + scene.CameraHeight * 0.5f, characterOut.z};
         camera.FreeTarget = camera.FreeEye + forward * 10.0f;
-        m_cameraGrounded = false;
-
-        // Ground plane at y=0 (feet position).
-        if (camera.FreeEye.y - scene.CameraHeight < 0.0f) {
-            camera.FreeEye.y = scene.CameraHeight;
-            if (m_cameraVelocity.y < 0.0f) m_cameraVelocity.y = 0.0f;
-            m_cameraGrounded = true;
-        }
-
-        // Static AABB colliders can block the player camera.
-        const Vec3 half{std::max(0.05f, scene.CameraRadius), std::max(0.1f, scene.CameraHeight * 0.5f),
-                        std::max(0.05f, scene.CameraRadius)};
-        for (const Entity& entity : scene.Entities) {
-            if (!entity.Collision || entity.Physics || entity.Terrain.Enabled) continue;
-            const Vec3 entityHalf{std::abs(entity.ColliderSize.x * entity.Scale.x) * 0.5f,
-                                  std::abs(entity.ColliderSize.y * entity.Scale.y) * 0.5f,
-                                  std::abs(entity.ColliderSize.z * entity.Scale.z) * 0.5f};
-            const Vec3 cameraCenter{camera.FreeEye.x, camera.FreeEye.y - scene.CameraHeight * 0.5f,
-                                    camera.FreeEye.z};
-            const Vec3 delta = cameraCenter - entity.Position;
-            const Vec3 overlap{half.x + entityHalf.x - std::abs(delta.x),
-                               half.y + entityHalf.y - std::abs(delta.y),
-                               half.z + entityHalf.z - std::abs(delta.z)};
-            if (overlap.x <= 0.0f || overlap.y <= 0.0f || overlap.z <= 0.0f) continue;
-            int axis = 1;
-            if (overlap.x < overlap.y && overlap.x < overlap.z) axis = 0;
-            else if (overlap.z < overlap.y) axis = 2;
-            const float sign = (axis == 0 ? delta.x : (axis == 1 ? delta.y : delta.z)) >= 0.0f ? 1.0f : -1.0f;
-            const float push = (axis == 0 ? overlap.x : (axis == 1 ? overlap.y : overlap.z)) * sign;
-            if (axis == 0) {
-                camera.FreeEye.x += push;
-                m_cameraVelocity.x = 0.0f;
-            } else if (axis == 1) {
-                camera.FreeEye.y += push;
-                if (m_cameraVelocity.y * sign < 0.0f) m_cameraVelocity.y = 0.0f;
-                if (sign > 0.0f) m_cameraGrounded = true;
-            } else {
-                camera.FreeEye.z += push;
-                m_cameraVelocity.z = 0.0f;
-            }
-            camera.FreeTarget = camera.FreeEye + forward * 10.0f;
-        }
+        m_cameraGrounded = characterGrounded;
+        if (characterGrounded && m_cameraVelocity.y < 0.0f) m_cameraVelocity.y = 0.0f;
         return;
     }
 
