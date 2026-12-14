@@ -78,6 +78,10 @@ struct Entity {
     Vec3 RotationDegrees{0.0f, 0.0f, 0.0f};
     Vec3 Scale{1.0f, 1.0f, 1.0f};
     Vec4 Color{0.8f, 0.8f, 0.85f, 1.0f};
+    float Metallic = 0.0f;
+    float Roughness = 0.5f;
+    float ToonThreshold = 0.5f;
+    bool Toon = false;
     bool AutoRotate = false;
     TerrainData Terrain;
     // 2D canvas draw order: lower layers are behind higher layers.

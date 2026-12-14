@@ -12,7 +12,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 14;
+constexpr uint32_t kSceneVersion = 15;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -330,7 +330,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 14)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 15)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -536,6 +536,14 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                 entity.Visible = visible != 0;
                 entity.InputEnabled = inputEnabled != 0;
             }
+            if (version >= 15) {
+                int32_t toon = 0;
+                if (!reader.Read(entity.Metallic)) return false;
+                if (!reader.Read(entity.Roughness)) return false;
+                if (!reader.Read(entity.ToonThreshold)) return false;
+                if (!reader.Read(toon)) return false;
+                entity.Toon = toon != 0;
+            }
             scene.Entities.push_back(std::move(entity));
         }
         loaded.push_back(std::move(scene));
@@ -652,6 +660,10 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             for (float height : entity.Terrain.Heights) WriteValue(data, height);
             WriteValue(data, static_cast<int32_t>(entity.Visible ? 1 : 0));
             WriteValue(data, static_cast<int32_t>(entity.InputEnabled ? 1 : 0));
+            WriteValue(data, entity.Metallic);
+            WriteValue(data, entity.Roughness);
+            WriteValue(data, entity.ToonThreshold);
+            WriteValue(data, static_cast<int32_t>(entity.Toon ? 1 : 0));
         }
     }
 

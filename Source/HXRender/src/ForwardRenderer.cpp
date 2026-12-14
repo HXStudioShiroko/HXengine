@@ -57,10 +57,11 @@ struct FrameUniforms {
 struct PushConstants {
     Mat4 Model;
     Vec4 Color;
+    Vec4 Material;
 };
 
 static_assert(sizeof(FrameUniforms) == 592, "FrameUniforms must match the GLSL std140 layout");
-static_assert(sizeof(PushConstants) == 80, "PushConstants must match the GLSL push constant layout");
+static_assert(sizeof(PushConstants) == 96, "PushConstants must match the GLSL push constant layout");
 
 } // namespace
 
@@ -535,13 +536,20 @@ bool ForwardRenderer::CreateShadowResources(VulkanContext& context) {
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 0;
     subpass.pDepthStencilAttachment = &depthReference;
-    VkSubpassDependency dependency{};
-    dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
-    dependency.dstSubpass = 0;
-    dependency.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-    dependency.dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-    dependency.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    dependency.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    VkSubpassDependency dependencies[2]{};
+    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[0].dstSubpass = 0;
+    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dependencies[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    dependencies[0].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    dependencies[1].srcSubpass = 0;
+    dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[1].srcStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                                   VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    dependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    dependencies[1].srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     VkAttachmentReference unused{};
     (void)unused;
     VkRenderPassCreateInfo renderPassInfo{};
@@ -550,8 +558,8 @@ bool ForwardRenderer::CreateShadowResources(VulkanContext& context) {
     renderPassInfo.pAttachments = &depthAttachment;
     renderPassInfo.subpassCount = 1;
     renderPassInfo.pSubpasses = &subpass;
-    renderPassInfo.dependencyCount = 1;
-    renderPassInfo.pDependencies = &dependency;
+    renderPassInfo.dependencyCount = 2;
+    renderPassInfo.pDependencies = dependencies;
     if (vkCreateRenderPass(context.Device, &renderPassInfo, nullptr, &m_shadowRenderPass) != VK_SUCCESS) return false;
 
     VkFramebufferCreateInfo framebufferInfo{};
@@ -891,6 +899,7 @@ void ForwardRenderer::RenderShadowMap(VkCommandBuffer commandBuffer, const Scene
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
     const VkDeviceSize offset = 0;
+    int shadowDraws = 0;
     for (const Entity& entity : scene.Entities) {
         if (!entity.Visible || entity.Terrain.Enabled) continue;
         const Mesh* mesh = nullptr;
@@ -914,8 +923,10 @@ void ForwardRenderer::RenderShadowMap(VkCommandBuffer commandBuffer, const Scene
         } else {
             vkCmdDraw(commandBuffer, mesh->VertexCount(), 1, 0, 0);
         }
+        ++shadowDraws;
     }
     vkCmdEndRenderPass(commandBuffer);
+    (void)shadowDraws;
 }
 
 void ForwardRenderer::DestroyShadowResources() {
@@ -974,6 +985,21 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       (m_viewMode == 1 && scene.CustomShaderSpv.empty()) ? m_unlitPipeline
                                                                           : GetCustomPipeline(scene));
+    if (!scene.Is2D && m_cube.VertexBuffer()) {
+        // A subtle ground plane makes directional shadows readable while the
+        // line grid remains an editor-only overlay.
+        VkBuffer groundVertices = m_cube.VertexBuffer();
+        vkCmdBindVertexBuffers(commandBuffer, 0, 1, &groundVertices, &offset);
+        PushConstants groundPush{Mat4::FromTRS(Vec3{0.0f, scene.GridHeight - 0.04f, 0.0f}, Vec3{},
+                                               Vec3{60.0f, 0.04f, 60.0f}),
+                                 Vec4{0.12f, 0.14f, 0.17f, 1.0f},
+                                 Vec4{0.0f, 0.85f, 0.5f, 0.0f}};
+        vkCmdPushConstants(commandBuffer, m_pipelineLayout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(groundPush),
+                           &groundPush);
+        vkCmdDraw(commandBuffer, m_cube.VertexCount(), 1, 0, 0);
+        ++m_lastDrawCalls;
+    }
 
     std::vector<const Entity*> drawOrder;
     drawOrder.reserve(scene.Entities.size());
@@ -1014,7 +1040,9 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
                 VkDescriptorSet textureSet = GetTextureSet(texture);
                 vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1, 1,
                                         &textureSet, 0, nullptr);
-                PushConstants push{entity.ModelMatrix(), entity.Color};
+                PushConstants push{entity.ModelMatrix(), entity.Color,
+                                   Vec4{entity.Metallic, entity.Roughness, entity.ToonThreshold,
+                                        entity.Toon ? 1.0f : 0.0f}};
                 vkCmdPushConstants(commandBuffer, m_pipelineLayout,
                                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push),
                                    &push);
@@ -1101,7 +1129,9 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
 
         Mat4 model = entity.ModelMatrix();
         if (scene.Is2D) model = Mat4::Translation(Vec3{0.0f, 0.0f, static_cast<float>(entity.Layer) * 0.01f}) * model;
-        PushConstants push{model, entity.Color};
+        PushConstants push{model, entity.Color,
+                           Vec4{entity.Metallic, entity.Roughness, entity.ToonThreshold,
+                                entity.Toon ? 1.0f : 0.0f}};
         vkCmdPushConstants(commandBuffer, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(push), &push);
         if (mesh->IsIndexed()) {

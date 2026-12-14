@@ -1640,6 +1640,10 @@ void EditorApp::DrawInspector() {
 
         ImGui::SeparatorText("材质");
         if (ImGui::ColorEdit4("颜色", &entity.Color.x)) m_sceneDirty = true;
+        if (ImGui::SliderFloat("金属度", &entity.Metallic, 0.0f, 1.0f)) m_sceneDirty = true;
+        if (ImGui::SliderFloat("粗糙度", &entity.Roughness, 0.0f, 1.0f)) m_sceneDirty = true;
+        if (ImGui::Checkbox("Toon 材质", &entity.Toon)) m_sceneDirty = true;
+        if (entity.Toon && ImGui::SliderFloat("Toon 阈值", &entity.ToonThreshold, 0.0f, 1.0f)) m_sceneDirty = true;
         if (ImGui::Checkbox("可见", &entity.Visible)) m_sceneDirty = true;
         ImGui::SameLine();
         if (ImGui::Checkbox("接收输入", &entity.InputEnabled)) m_sceneDirty = true;

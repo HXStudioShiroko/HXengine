@@ -27,6 +27,12 @@ layout(location = 3) in vec2 vUV;
 
 layout(location = 0) out vec4 outColor;
 
+layout(push_constant) uniform PushConstants {
+    mat4 model;
+    vec4 color;
+    vec4 material;
+} push;
+
 vec3 ACESFilm(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -75,7 +81,15 @@ void main() {
             attenuation *= attenuation;
         }
         float ndl = max(dot(normal, toLight), 0.0);
+        if (push.material.w > 0.5) {
+            ndl = smoothstep(push.material.z - 0.04, push.material.z + 0.04, ndl);
+        }
         color += base * lightColor.rgb * lightParams.x * attenuation * ndl;
+        vec3 viewDir = normalize(frame.cameraPosition.xyz - vWorldPosition);
+        vec3 halfDir = normalize(toLight + viewDir);
+        float specPower = mix(96.0, 8.0, clamp(push.material.y, 0.0, 1.0));
+        float specular = pow(max(dot(normal, halfDir), 0.0), specPower) * clamp(push.material.x, 0.0, 1.0);
+        color += lightColor.rgb * specular * attenuation * lightParams.x;
     }
 
     vec3 viewDirection = normalize(frame.cameraPosition.xyz - vWorldPosition);
