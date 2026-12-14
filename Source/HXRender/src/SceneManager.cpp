@@ -5,6 +5,7 @@
 #include "HXCore/Log.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -12,7 +13,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 17;
+constexpr uint32_t kSceneVersion = 18;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -330,7 +331,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 17)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 18)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -519,13 +520,37 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                 if (!reader.Read(entity.Terrain.Width)) return false;
                 if (!reader.Read(entity.Terrain.Depth)) return false;
                 if (!reader.Read(entity.Terrain.HeightScale)) return false;
-                if (!reader.Read(terrainHeightCount) || terrainHeightCount > 1000000) return false;
+                if (version >= 18) {
+                    int32_t external = 0;
+                    if (!reader.Read(external)) return false;
+                    if (!reader.Read(terrainHeightCount) || terrainHeightCount > 1000000) return false;
+                    std::string externalPath;
+                    if (external != 0) {
+                        if (!reader.ReadString(externalPath)) return false;
+                        const size_t slash = path.find_last_of("/\\");
+                        const std::string parent = slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
+                        const std::string full = parent + externalPath;
+                        const std::vector<uint8_t> bytes = FileSystem::ReadBinary(full);
+                        if (bytes.size() >= static_cast<size_t>(terrainHeightCount) * sizeof(float)) {
+                            entity.Terrain.Heights.resize(terrainHeightCount);
+                            std::memcpy(entity.Terrain.Heights.data(), bytes.data(),
+                                        static_cast<size_t>(terrainHeightCount) * sizeof(float));
+                        }
+                    } else {
+                        entity.Terrain.Heights.resize(terrainHeightCount);
+                        for (uint32_t h = 0; h < terrainHeightCount; ++h) {
+                            if (!reader.Read(entity.Terrain.Heights[h])) return false;
+                        }
+                    }
+                } else {
+                    if (!reader.Read(terrainHeightCount) || terrainHeightCount > 1000000) return false;
+                    entity.Terrain.Heights.resize(terrainHeightCount);
+                    for (uint32_t h = 0; h < terrainHeightCount; ++h) {
+                        if (!reader.Read(entity.Terrain.Heights[h])) return false;
+                    }
+                }
                 entity.Terrain.Enabled = terrainEnabled != 0;
                 entity.Terrain.Resolution = std::clamp(terrainResolution, 2, 256);
-                entity.Terrain.Heights.resize(terrainHeightCount);
-                for (uint32_t h = 0; h < terrainHeightCount; ++h) {
-                    if (!reader.Read(entity.Terrain.Heights[h])) return false;
-                }
                 entity.Terrain.Revision = 1;
             }
             if (version >= 13) {
@@ -581,6 +606,7 @@ bool SceneManager::SaveToFile(const std::string& path) const {
     WriteValue(data, static_cast<int32_t>(ActiveIndex));
 
     for (const Scene& scene : Scenes) {
+        const size_t sceneIndex = static_cast<size_t>(&scene - Scenes.data());
         WriteString(data, scene.Name);
         WriteCamera(data, scene.ViewCamera);
         WriteVec3(data, scene.LightDirection);
@@ -623,6 +649,7 @@ bool SceneManager::SaveToFile(const std::string& path) const {
         WriteValue(data, static_cast<uint32_t>(scene.Entities.size()));
 
         for (const Entity& entity : scene.Entities) {
+            const size_t entityIndex = static_cast<size_t>(&entity - scene.Entities.data());
             WriteString(data, entity.Name);
             WriteVec3(data, entity.Position);
             WriteVec3(data, entity.RotationDegrees);
@@ -669,8 +696,22 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             WriteValue(data, entity.Terrain.Width);
             WriteValue(data, entity.Terrain.Depth);
             WriteValue(data, entity.Terrain.HeightScale);
+            const bool externalTerrain = entity.Terrain.Heights.size() >= 2048;
+            WriteValue(data, static_cast<int32_t>(externalTerrain ? 1 : 0));
             WriteValue(data, static_cast<uint32_t>(entity.Terrain.Heights.size()));
-            for (float height : entity.Terrain.Heights) WriteValue(data, height);
+            if (externalTerrain) {
+                char blobName[256] = {};
+                std::snprintf(blobName, sizeof(blobName), ".terrain_s%zu_e%zu.bin", sceneIndex, entityIndex);
+                WriteString(data, blobName);
+                std::vector<uint8_t> bytes(entity.Terrain.Heights.size() * sizeof(float));
+                std::memcpy(bytes.data(), entity.Terrain.Heights.data(), bytes.size());
+                const std::string blobPath = path + blobName;
+                if (!FileSystem::WriteBinary(blobPath, bytes.data(), bytes.size())) {
+                    HX_LOG_WARN("地形大块保存失败：%s", blobPath.c_str());
+                }
+            } else {
+                for (float height : entity.Terrain.Heights) WriteValue(data, height);
+            }
             WriteValue(data, static_cast<int32_t>(entity.Visible ? 1 : 0));
             WriteValue(data, static_cast<int32_t>(entity.InputEnabled ? 1 : 0));
             WriteValue(data, entity.Metallic);
