@@ -12,7 +12,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 12;
+constexpr uint32_t kSceneVersion = 13;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -330,7 +330,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 12)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 13)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -501,8 +501,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                 if (!reader.ReadString(entity.SpineSkeleton)) return false;
             }
             if (version >= 10) {
-                int32_t terrainEnabled = 0;
-                int32_t terrainResolution = 64;
+                int32_t terrainEnabled = 0;                int32_t terrainResolution = 64;
                 uint32_t terrainHeightCount = 0;
                 if (!reader.Read(terrainEnabled)) return false;
                 if (!reader.Read(terrainResolution)) return false;
@@ -517,6 +516,14 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                     if (!reader.Read(entity.Terrain.Heights[h])) return false;
                 }
                 entity.Terrain.Revision = 1;
+            }
+            if (version >= 13) {
+                int32_t visible = 1;
+                int32_t inputEnabled = 1;
+                if (!reader.Read(visible)) return false;
+                if (!reader.Read(inputEnabled)) return false;
+                entity.Visible = visible != 0;
+                entity.InputEnabled = inputEnabled != 0;
             }
             scene.Entities.push_back(std::move(entity));
         }
@@ -625,6 +632,8 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             WriteValue(data, entity.Terrain.HeightScale);
             WriteValue(data, static_cast<uint32_t>(entity.Terrain.Heights.size()));
             for (float height : entity.Terrain.Heights) WriteValue(data, height);
+            WriteValue(data, static_cast<int32_t>(entity.Visible ? 1 : 0));
+            WriteValue(data, static_cast<int32_t>(entity.InputEnabled ? 1 : 0));
         }
     }
 

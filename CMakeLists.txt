@@ -286,7 +286,7 @@ if(WIN32 AND HX_BUILD_EDITOR)
     target_include_directories(HXEditor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/HXEditor/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/Source/ThirdParty/assimp/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/Source/ThirdParty/ImGuiColorTextEdit")
-    target_link_libraries(HXEditor PRIVATE HXRuntimeLib HXImGui dwmapi comdlg32)
+    target_link_libraries(HXEditor PRIVATE HXRuntimeLib HXImGui dwmapi comdlg32 dbghelp)
     add_custom_command(TARGET HXEditor POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/Config" "$<TARGET_FILE_DIR:HXEditor>/Config"

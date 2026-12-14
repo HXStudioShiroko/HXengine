@@ -615,6 +615,7 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
     }
     for (const Entity* entityPtr : drawOrder) {
         const Entity& entity = *entityPtr;
+        if (!entity.Visible) continue;
         if (entity.Terrain.Enabled) {
             auto& runtimePtr = m_terrains[&entity];
             if (!runtimePtr) runtimePtr = std::make_unique<TerrainRuntime>();

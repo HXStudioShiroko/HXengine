@@ -127,6 +127,8 @@ struct Entity {
     bool AnimationOnce = false;
 
     bool IsTrigger() const { return TargetScene >= 0; }
+    bool Visible = true;
+    bool InputEnabled = true;
     Mat4 ModelMatrix() const { return Mat4::FromTRS(Position, RotationDegrees, Scale); }
 };
 

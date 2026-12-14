@@ -185,6 +185,7 @@ private:
     bool m_consoleShowWarn = true;
     bool m_consoleShowError = true;
     char m_consoleFilter[128] = {};
+    char m_hierarchySearch[128] = {};
     bool m_showAbout = false;
     bool m_showHelp = false;
     bool m_helpManualTab = false;
@@ -206,6 +207,15 @@ private:
 
     int m_selected = -1;
     int m_viewMode = 0;
+    bool m_localGizmo = false;
+    bool m_snapEnabled = true;
+    bool m_altOrbiting = false;
+    bool m_focusAnimating = false;
+    float m_focusTime = 0.0f;
+    Vec3 m_focusStartEye{};
+    Vec3 m_focusStartTarget{};
+    Vec3 m_focusEndEye{};
+    Vec3 m_focusEndTarget{};
     int m_frames = 0;
     int m_captureFrame = -1;
     std::vector<UndoSnapshot> m_undoStack;

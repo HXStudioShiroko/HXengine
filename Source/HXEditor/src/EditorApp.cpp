@@ -741,10 +741,22 @@ void EditorApp::DrawHierarchy() {
         DeleteSelected();
     }
     ImGui::Separator();
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##hierarchysearch", "搜索对象...", m_hierarchySearch, sizeof(m_hierarchySearch));
 
     for (int i = 0; i < static_cast<int>(scene.Entities.size()); ++i) {
         ImGui::PushID(i);
         const Entity& entity = scene.Entities[i];
+        if (m_hierarchySearch[0] != 0 && entity.Name.find(m_hierarchySearch) == std::string::npos) {
+            ImGui::PopID();
+            continue;
+        }
+        bool visible = entity.Visible;
+        if (ImGui::Checkbox("##visible", &visible)) {
+            scene.Entities[i].Visible = visible;
+            m_sceneDirty = true;
+        }
+        ImGui::SameLine();
         char label[256] = {};
         if (entity.IsTrigger()) {
             std::snprintf(label, sizeof(label), "传送门  %s  →  %s", entity.Name.c_str(),
@@ -1628,6 +1640,9 @@ void EditorApp::DrawInspector() {
 
         ImGui::SeparatorText("材质");
         if (ImGui::ColorEdit4("颜色", &entity.Color.x)) m_sceneDirty = true;
+        if (ImGui::Checkbox("可见", &entity.Visible)) m_sceneDirty = true;
+        ImGui::SameLine();
+        if (ImGui::Checkbox("接收输入", &entity.InputEnabled)) m_sceneDirty = true;
         if (ImGui::Checkbox("自动旋转", &entity.AutoRotate)) m_sceneDirty = true;
         InputTextString("模型资源", entity.ModelAsset);
         InputTextString("贴图资源", entity.TextureAsset);
@@ -1993,6 +2008,15 @@ void EditorApp::DrawViewport() {
     ImGui::SetNextItemWidth(120.0f);
     ImGui::Combo("##viewportmode", &m_viewMode, "着色 Shaded\0纯色 Unlit\0");
     ImGui::SameLine();
+    ImGui::Checkbox("Local", &m_localGizmo);
+    ImGui::SameLine();
+    ImGui::Checkbox("吸附", &m_snapEnabled);
+    ImGui::SameLine();
+    if (ImGui::Button(m_context.Scenes.Current().Is2D ? "切到 3D" : "切到 2D")) {
+        m_context.Scenes.Current().Set2DMode(!m_context.Scenes.Current().Is2D);
+        m_sceneDirty = true;
+    }
+    ImGui::SameLine();
     if (ImGui::Button("重置编辑器视角")) ResetEditorCamera();
     ImGui::SameLine();
     if (m_mouseCaptured) ImGui::PushStyleColor(ImGuiCol_Button, activeColor);
@@ -2061,17 +2085,28 @@ void EditorApp::DrawViewport() {
             } else {
                 const bool rightDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
                 const bool wasd = ImGui::IsKeyDown(ImGuiKey_W) || ImGui::IsKeyDown(ImGuiKey_A) ||
-                                  ImGui::IsKeyDown(ImGuiKey_S) || ImGui::IsKeyDown(ImGuiKey_D);
-                if (rightDown && wasd) {
+                                  ImGui::IsKeyDown(ImGuiKey_S) || ImGui::IsKeyDown(ImGuiKey_D) ||
+                                  ImGui::IsKeyDown(ImGuiKey_Q) || ImGui::IsKeyDown(ImGuiKey_E);
+                if (io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                    if (viewportScene.Is2D) m_editorCamera.Pan(io.MouseDelta.x, io.MouseDelta.y);
+                    else m_editorCamera.Orbit(io.MouseDelta.x, io.MouseDelta.y);
+                } else if (io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+                    m_editorCamera.Pan(io.MouseDelta.x, io.MouseDelta.y);
+                } else if (rightDown && wasd) {
                     if (!m_editorCamera.Free) {
                         m_editorCamera.SetFree(m_editorCamera.Position(), m_editorCamera.LookTarget());
                     }
-                    const float speed = (io.KeyShift ? 18.0f : 6.0f) * io.DeltaTime;
+                    const float orbitDistance = Length(m_editorCamera.Position() - m_editorCamera.LookTarget());
+                    const float adaptive = std::clamp(orbitDistance * 0.22f, 0.5f, 30.0f);
+                    float speed = adaptive * (io.KeyShift ? 4.0f : 1.0f) * (io.KeyAlt ? 0.25f : 1.0f) * io.DeltaTime * 4.0f;
                     Vec3 move{};
+                    const Vec3 flatRight = Normalize(Cross(m_editorCamera.Forward(), Vec3{0, 1, 0}));
                     if (ImGui::IsKeyDown(ImGuiKey_W)) move += m_editorCamera.Forward() * speed;
                     if (ImGui::IsKeyDown(ImGuiKey_S)) move -= m_editorCamera.Forward() * speed;
-                    if (ImGui::IsKeyDown(ImGuiKey_D)) move += Normalize(Cross(m_editorCamera.Forward(), Vec3{0, 1, 0})) * speed;
-                    if (ImGui::IsKeyDown(ImGuiKey_A)) move -= Normalize(Cross(m_editorCamera.Forward(), Vec3{0, 1, 0})) * speed;
+                    if (ImGui::IsKeyDown(ImGuiKey_D)) move += flatRight * speed;
+                    if (ImGui::IsKeyDown(ImGuiKey_A)) move -= flatRight * speed;
+                    if (ImGui::IsKeyDown(ImGuiKey_Q)) move.y -= speed;
+                    if (ImGui::IsKeyDown(ImGuiKey_E)) move.y += speed;
                     m_editorCamera.FreeMove(move);
                     if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) {
                         m_editorCamera.FreeLook(io.MouseDelta.x * 0.12f, -io.MouseDelta.y * 0.12f);
@@ -2096,12 +2131,23 @@ void EditorApp::DrawViewport() {
                 if (ImGui::IsKeyPressed(ImGuiKey_F) && m_selected >= 0 &&
                     m_selected < static_cast<int>(viewportScene.Entities.size())) {
                     const Entity& focused = viewportScene.Entities[static_cast<size_t>(m_selected)];
-                    m_editorCamera.Free = false;
-                    m_editorCamera.Target = focused.Position;
-                    const float size = std::max({focused.Scale.x, focused.Scale.y, focused.Scale.z, 0.5f});
-                    m_editorCamera.Distance = std::clamp(size * 3.5f, 2.0f, 40.0f);
-                    HX_LOG_INFO("[视口] 聚焦对象：%s", focused.Name.c_str());
+                    const Vec3 currentEye = m_editorCamera.Position();
+                    const Vec3 currentTarget = m_editorCamera.LookTarget();
+                    Vec3 direction = Normalize(currentEye - currentTarget);
+                    if (Length(direction) < 1e-4f) direction = Vec3{0.4f, 0.35f, 0.8f};
+                    const float radius = std::max({std::abs(focused.Scale.x), std::abs(focused.Scale.y),
+                                                   std::abs(focused.Scale.z), 0.5f});
+                    const float distance = std::clamp(
+                        radius / std::tan(Radians(m_editorCamera.FovYDegrees) * 0.5f) * 1.7f, 1.0f, 120.0f);
+                    m_focusStartEye = currentEye;
+                    m_focusStartTarget = currentTarget;
+                    m_focusEndTarget = focused.Position;
+                    m_focusEndEye = focused.Position + direction * distance;
+                    m_focusTime = 0.0f;
+                    m_focusAnimating = true;
+                    HX_LOG_INFO("[视口] 平滑聚焦对象：%s", focused.Name.c_str());
                 }
+                if (ImGui::IsKeyPressed(ImGuiKey_X)) m_localGizmo = !m_localGizmo;
                 if (ImGui::IsKeyPressed(ImGuiKey_Delete)) DeleteSelected();
             }
         }
@@ -2182,6 +2228,7 @@ int EditorApp::PickEntity(float mouseX, float mouseY, float imageX, float imageY
 }
 
 void EditorApp::DrawGizmoAndPick(float imageX, float imageY, float imageWidth, float imageHeight) {
+    if (ImGui::GetIO().KeyAlt) return;
     Scene& scene = m_context.Scenes.Current();
     if (m_selected < 0 || m_selected >= static_cast<int>(scene.Entities.size())) {
         m_gizmoDragging = false;
@@ -2193,13 +2240,18 @@ void EditorApp::DrawGizmoAndPick(float imageX, float imageY, float imageWidth, f
     const ImVec2 mouse = ImGui::GetIO().MousePos;
 
     const float gizmoSize = Clamp(Length(camera.Position() - entity.Position) * 0.14f, 0.3f, 6.0f);
+    const Mat4 localRotation = Mat4::FromTRS(Vec3{}, entity.RotationDegrees, Vec3{1.0f, 1.0f, 1.0f});
+    const auto GizmoAxis = [&](int axis) {
+        const Vec3 worldAxis = AxisVector(axis);
+        return m_localGizmo ? Normalize(localRotation.TransformDirection(worldAxis)) : worldAxis;
+    };
     ImVec2 origin{};
     if (!ProjectPoint(camera, entity.Position, imageX, imageY, imageWidth, imageHeight, origin)) return;
 
     ImVec2 axisEnds[3]{};
     bool axisValid[3] = {false, false, false};
     for (int axis = 0; axis < 3; ++axis) {
-        axisValid[axis] = ProjectPoint(camera, entity.Position + AxisVector(axis) * gizmoSize, imageX, imageY,
+        axisValid[axis] = ProjectPoint(camera, entity.Position + GizmoAxis(axis) * gizmoSize, imageX, imageY,
                                        imageWidth, imageHeight, axisEnds[axis]);
     }
 
@@ -2367,18 +2419,28 @@ void EditorApp::DrawGizmoAndPick(float imageX, float imageY, float imageWidth, f
         Entity& dragged = scene.Entities[m_dragEntity];
         const float dx = mouse.x - m_dragStartMouseX;
         const float dy = mouse.y - m_dragStartMouseY;
+        const bool snap = m_snapEnabled && ImGui::GetIO().KeyCtrl;
         if (m_transformMode == TransformMode::Rotate) {
-            const float angle = (dx - dy) * 0.45f;
+            float angle = (dx - dy) * 0.45f;
+            if (snap) angle = std::round(angle / 15.0f) * 15.0f;
             AxisComponent(dragged.RotationDegrees, m_gizmoAxis) = AxisComponent(m_dragStartRotation, m_gizmoAxis) + angle;
         } else {
             const float along = (dx * m_dragAxisDirX + dy * m_dragAxisDirY) * m_dragUnitsPerPixel;
             if (m_transformMode == TransformMode::Translate) {
-                dragged.Position = m_dragStartPosition;
-                AxisComponent(dragged.Position, m_gizmoAxis) += along;
+                Vec3 offset = GizmoAxis(m_gizmoAxis) * along;
+                Vec3 next = m_dragStartPosition + offset;
+                if (snap) {
+                    next.x = std::round(next.x * 2.0f) * 0.5f;
+                    next.y = std::round(next.y * 2.0f) * 0.5f;
+                    next.z = std::round(next.z * 2.0f) * 0.5f;
+                }
+                dragged.Position = next;
             } else {
                 dragged.Scale = m_dragStartScale;
                 float& component = AxisComponent(dragged.Scale, m_gizmoAxis);
-                component = Clamp(AxisComponent(m_dragStartScale, m_gizmoAxis) + along, 0.05f, 100.0f);
+                float next = AxisComponent(m_dragStartScale, m_gizmoAxis) + along;
+                if (snap) next = std::round(next * 10.0f) * 0.1f;
+                component = Clamp(next, 0.05f, 100.0f);
             }
         }
         m_sceneDirty = true;
@@ -3813,6 +3875,15 @@ void EditorApp::Frame() {
     }
     HandleWindowResize();
     m_frameTimeMs = m_timer.Tick() * 1000.0;
+    if (m_focusAnimating) {
+        m_focusTime += static_cast<float>(m_frameTimeMs / 1000.0);
+        const float t = std::clamp(m_focusTime / 0.28f, 0.0f, 1.0f);
+        const float ease = t * t * (3.0f - 2.0f * t);
+        m_editorCamera.Free = true;
+        m_editorCamera.FreeEye = m_focusStartEye + (m_focusEndEye - m_focusStartEye) * ease;
+        m_editorCamera.FreeTarget = m_focusStartTarget + (m_focusEndTarget - m_focusStartTarget) * ease;
+        if (t >= 1.0f) m_focusAnimating = false;
+    }
 
     ImGui_ImplWin32_NewFrame();
     ImGui_ImplVulkan_NewFrame();

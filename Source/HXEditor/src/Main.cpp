@@ -9,13 +9,58 @@
 #include "backends/imgui_impl_win32.h"
 
 #include <windows.h>
+#include <dbghelp.h>
 #include <shellapi.h>
 
 #include <exception>
+#include <fstream>
 #include <string>
 #include <vector>
 
 namespace {
+
+std::string g_crashLogPath;
+
+LONG WINAPI HXUnhandledExceptionFilter(EXCEPTION_POINTERS* info) {
+    std::ofstream out(g_crashLogPath, std::ios::app);
+    if (out.is_open()) {
+        const DWORD code = info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionCode : 0;
+        const void* address = info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionAddress : nullptr;
+        out << "\n=== HXEngine crash ===\n";
+        out << "ExceptionCode=0x" << std::hex << code << std::dec << " Address=" << address << "\n";
+        HANDLE process = GetCurrentProcess();
+        HANDLE thread = GetCurrentThread();
+        SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        SymInitialize(process, nullptr, TRUE);
+        CONTEXT context = info && info->ContextRecord ? *info->ContextRecord : CONTEXT{};
+        STACKFRAME64 frame{};
+        frame.AddrPC.Offset = context.Rip;
+        frame.AddrPC.Mode = AddrModeFlat;
+        frame.AddrFrame.Offset = context.Rbp;
+        frame.AddrFrame.Mode = AddrModeFlat;
+        frame.AddrStack.Offset = context.Rsp;
+        frame.AddrStack.Mode = AddrModeFlat;
+        for (int i = 0; i < 32; ++i) {
+            if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &context, nullptr,
+                             SymFunctionTableAccess64, SymGetModuleBase64, nullptr)) {
+                break;
+            }
+            char symbolBuffer[sizeof(SYMBOL_INFO) + 256] = {};
+            SYMBOL_INFO* symbol = reinterpret_cast<SYMBOL_INFO*>(symbolBuffer);
+            symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+            symbol->MaxNameLen = 255;
+            DWORD64 displacement = 0;
+            const char* name = SymFromAddr(process, frame.AddrPC.Offset, &displacement, symbol)
+                                   ? symbol->Name
+                                   : "?";
+            out << "  #" << i << " " << name << " +0x" << std::hex << displacement
+                << " [" << reinterpret_cast<void*>(frame.AddrPC.Offset) << "]\n" << std::dec;
+        }
+        SymCleanup(process);
+        out.flush();
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 
 std::string WideToUtf8(const wchar_t* text) {
     if (!text) return {};
@@ -54,6 +99,8 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, PWSTR /*comm
     const std::string executableDir = hx::Platform::ExecutableDir();
     hx::Log::Init(hx::FileSystem::Join(executableDir, "HXEditor.log"), false);
     hx::Log::EnableConsole(L"HXEngine 编辑器实时日志 - 打包/Gradle/编译");
+    g_crashLogPath = hx::FileSystem::Join(executableDir, "Crash.log");
+    SetUnhandledExceptionFilter(HXUnhandledExceptionFilter);
 
     hx::EngineConfig config = hx::EngineConfig::Load(hx::FileSystem::Join(executableDir, "Config/HXEngine.ini"));
 
