@@ -20,6 +20,24 @@
 namespace hx {
 namespace {
 
+bool SphereInsideFrustum(const Mat4& viewProjection, const Vec3& center, float radius) {
+    const auto row = [&](int r) {
+        return Vec4{viewProjection.m[r], viewProjection.m[4 + r], viewProjection.m[8 + r], viewProjection.m[12 + r]};
+    };
+    const Vec4 planes[6] = {
+        row(3) + row(0), row(3) - row(0), row(3) + row(1),
+        row(3) - row(1), row(3) + row(2), row(3) - row(2),
+    };
+    for (const Vec4& plane : planes) {
+        const float length = std::sqrt(plane.x * plane.x + plane.y * plane.y + plane.z * plane.z);
+        if (length < 1e-5f) continue;
+        if ((plane.x * center.x + plane.y * center.y + plane.z * center.z + plane.w) / length < -radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
 struct FrameUniforms {
     Mat4 ViewProjection;
     Vec4 LightDirection;
@@ -616,6 +634,13 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
     for (const Entity* entityPtr : drawOrder) {
         const Entity& entity = *entityPtr;
         if (!entity.Visible) continue;
+        if (!entity.Terrain.Enabled) {
+            const float radius = std::max({std::abs(entity.Scale.x), std::abs(entity.Scale.y),
+                                           std::abs(entity.Scale.z), 0.5f}) * 0.9f;
+            if (!SphereInsideFrustum(scene.ViewCamera.ViewProjection(), entity.Position, radius)) {
+                continue;
+            }
+        }
         if (entity.Terrain.Enabled) {
             auto& runtimePtr = m_terrains[&entity];
             if (!runtimePtr) runtimePtr = std::make_unique<TerrainRuntime>();

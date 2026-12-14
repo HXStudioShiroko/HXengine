@@ -56,6 +56,7 @@ struct Vec4 {
     Vec4(const Vec3& v, float w_) : x(v.x), y(v.y), z(v.z), w(w_) {}
     Vec3 xyz() const { return {x, y, z}; }
     Vec4 operator+(const Vec4& o) const { return {x + o.x, y + o.y, z + o.z, w + o.w}; }
+    Vec4 operator-(const Vec4& o) const { return {x - o.x, y - o.y, z - o.z, w - o.w}; }
     Vec4 operator*(float s) const { return {x * s, y * s, z * s, w * s}; }
 };
 
