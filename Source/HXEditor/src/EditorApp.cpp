@@ -2461,6 +2461,14 @@ int EditorApp::PickEntity(float mouseX, float mouseY, float imageX, float imageY
         int bestLayer = -100000;
         for (int i = 0; i < static_cast<int>(scene.Entities.size()); ++i) {
             const Entity& entity = scene.Entities[static_cast<size_t>(i)];
+            if (!entity.SpineAsset.empty()) {
+                if (m_context.Renderer.HitTestSpine(scene, entity, mouseX, mouseY, imageX, imageY, imageWidth,
+                                                    imageHeight) && entity.Layer >= bestLayer) {
+                    best = i;
+                    bestLayer = entity.Layer;
+                }
+                continue;
+            }
             if (entity.ModelAsset.size() > 0) continue;
             if (!entity.Interactable) continue;
             const float rectW = std::abs(entity.Scale.x) * std::max(0.01f, entity.RectSize.x);

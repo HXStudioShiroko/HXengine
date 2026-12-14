@@ -39,6 +39,8 @@ public:
     void UpdateFrame(VulkanContext& context, uint32_t frameIndex, const Camera& camera, const Scene& scene);
     void RenderShadowMap(VkCommandBuffer commandBuffer, const Scene& scene);
     void RenderScene(VkCommandBuffer commandBuffer, const Scene& scene, VkExtent2D viewport, uint32_t frameIndex);
+    bool HitTestSpine(const Scene& scene, const Entity& entity, float mouseX, float mouseY, float imageX,
+                      float imageY, float imageWidth, float imageHeight) const;
 
     uint32_t LastDrawCalls() const { return m_lastDrawCalls; }
     uint32_t LoadedTextureCount() const { return static_cast<uint32_t>(m_textures.size()); }
@@ -79,6 +81,7 @@ private:
     VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
     VkPipeline m_meshPipeline = VK_NULL_HANDLE;
     VkPipeline m_unlitPipeline = VK_NULL_HANDLE;
+    VkPipelineCache m_pipelineCache = VK_NULL_HANDLE;
     int m_viewMode = 0;
     VkImage m_shadowImage = VK_NULL_HANDLE;
     VkDeviceMemory m_shadowMemory = VK_NULL_HANDLE;
@@ -110,7 +113,7 @@ private:
     std::unordered_map<const Entity*, std::unique_ptr<TerrainRuntime>> m_terrains;
     std::unordered_map<std::string, VkPipeline> m_customPipelines;
     std::unordered_set<std::string> m_failedCustomShaders;
-    std::unordered_map<std::string, std::unique_ptr<SpineInstance>> m_spineInstances;
+    mutable std::unordered_map<std::string, std::unique_ptr<SpineInstance>> m_spineInstances;
     SpineRenderer m_spineRenderer;
     std::string m_assetRoot;
     uint32_t m_lastDrawCalls = 0;

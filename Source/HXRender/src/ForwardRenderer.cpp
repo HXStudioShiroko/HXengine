@@ -990,6 +990,51 @@ void ForwardRenderer::DestroyShadowResources() {
     m_shadowSet = VK_NULL_HANDLE;
 }
 
+bool ForwardRenderer::HitTestSpine(const Scene& scene, const Entity& entity, float mouseX, float mouseY,
+                                   float imageX, float imageY, float imageWidth, float imageHeight) const {
+    if (entity.SpineAsset.empty() || imageWidth <= 0.0f || imageHeight <= 0.0f) return false;
+    std::string folder = entity.SpineAsset;
+    std::string atlasPath = entity.SpineAtlas;
+    std::string skeletonPath = entity.SpineSkeleton;
+    const auto resolve = [&](std::string& path) {
+        if (!path.empty() && !m_assetRoot.empty() && !(path.size() > 2 && path[1] == ':')) {
+            path = FileSystem::Join(m_assetRoot, path);
+        }
+    };
+    resolve(folder);
+    resolve(atlasPath);
+    resolve(skeletonPath);
+    const std::string cacheKey = folder + "|" + atlasPath + "|" + skeletonPath;
+    auto found = m_spineInstances.find(cacheKey);
+    if (found == m_spineInstances.end()) {
+        auto instance = std::make_unique<SpineInstance>();
+        if (!instance->Load(*m_context, folder, atlasPath, skeletonPath)) {
+            m_spineInstances.emplace(cacheKey, nullptr);
+            return false;
+        }
+        found = m_spineInstances.emplace(cacheKey, std::move(instance)).first;
+    }
+    if (!found->second || !found->second->IsLoaded()) return false;
+    float bx = 0.0f;
+    float by = 0.0f;
+    float bw = 1.0f;
+    float bh = 1.0f;
+    found->second->Bounds(bx, by, bw, bh);
+    const float viewHeight = std::max(0.5f, scene.OrthoHeight);
+    const float aspect = imageWidth / imageHeight;
+    const float viewWidth = viewHeight * aspect;
+    const float pxX = imageWidth / viewWidth;
+    const float pxY = imageHeight / viewHeight;
+    const float centerX = (entity.Position.x + viewWidth * 0.5f) * pxX;
+    const float centerY = (viewHeight * 0.5f - entity.Position.y) * pxY;
+    const float screenW = std::abs(entity.Scale.x) * pxX;
+    const float screenH = std::abs(entity.Scale.y) * pxY;
+    const float localX = mouseX - imageX;
+    const float localY = mouseY - imageY;
+    return localX >= centerX - screenW * 0.5f && localX <= centerX + screenW * 0.5f &&
+           localY >= centerY - screenH * 0.5f && localY <= centerY + screenH * 0.5f;
+}
+
 void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& scene, VkExtent2D viewport,
                                   uint32_t frameIndex) {
     if (!m_meshPipeline || frameIndex >= m_descriptorSets.size() || viewport.width == 0 || viewport.height == 0) {

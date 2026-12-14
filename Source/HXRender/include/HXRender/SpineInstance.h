@@ -28,6 +28,12 @@ public:
     bool IsLoaded() const { return m_loaded; }
     const std::string& LastError() const { return m_lastError; }
     const std::string& AnimationName() const { return m_animationName; }
+    void Bounds(float& x, float& y, float& width, float& height) const {
+        x = m_boundsX;
+        y = m_boundsY;
+        width = m_boundsW;
+        height = m_boundsH;
+    }
 
     // Advances the state from entity.SpineTime and appends screen-space
     // triangle batches for the current frame.
