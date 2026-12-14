@@ -13,7 +13,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 19;
+constexpr uint32_t kSceneVersion = 20;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -331,7 +331,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 19)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 20)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -504,6 +504,11 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                 entity.Physics = physics != 0;
                 entity.UseGravity = useGravity != 0;
                 entity.Collision = collision != 0;
+            }
+            if (version >= 20) {
+                int32_t capsule = 0;
+                if (!reader.Read(capsule)) return false;
+                entity.Capsule = capsule != 0;
             }
             if (version >= 7) {
                 int32_t layer = 0;
@@ -705,6 +710,7 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             WriteValue(data, static_cast<int32_t>(entity.Physics ? 1 : 0));
             WriteValue(data, static_cast<int32_t>(entity.UseGravity ? 1 : 0));
             WriteValue(data, static_cast<int32_t>(entity.Collision ? 1 : 0));
+            WriteValue(data, static_cast<int32_t>(entity.Capsule ? 1 : 0));
             WriteVec3(data, entity.ColliderSize);
             WriteValue(data, entity.Layer);
             WriteString(data, entity.FrameDirectory);

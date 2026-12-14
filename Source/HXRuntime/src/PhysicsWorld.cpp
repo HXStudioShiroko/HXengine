@@ -8,6 +8,9 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -124,11 +127,22 @@ void PhysicsWorld::Reset(Scene& scene) {
         const Vec3 half{std::max(0.01f, std::abs(entity.ColliderSize.x * entity.Scale.x) * 0.5f),
                         std::max(0.01f, std::abs(entity.ColliderSize.y * entity.Scale.y) * 0.5f),
                         std::max(0.01f, std::abs(entity.ColliderSize.z * entity.Scale.z) * 0.5f)};
-        BodyCreationSettings settings(new JPH::BoxShape(ToJolt(half)), RVec3(entity.Position.x, entity.Position.y,
-                                                                            entity.Position.z),
-                                      Quat::sIdentity(),
-                                      entity.Physics ? EMotionType::Dynamic : EMotionType::Static,
-                                      entity.Physics ? kMoving : kNonMoving);
+        BodyCreationSettings settings;
+        if (entity.Capsule) {
+            const float radius = std::max(0.1f, std::min(half.x, half.z));
+            const float halfHeight = std::max(0.05f, half.y - radius);
+            settings = BodyCreationSettings(new JPH::CapsuleShape(halfHeight, radius),
+                                            RVec3(entity.Position.x, entity.Position.y, entity.Position.z),
+                                            Quat::sIdentity(),
+                                            entity.Physics ? EMotionType::Dynamic : EMotionType::Static,
+                                            entity.Physics ? kMoving : kNonMoving);
+        } else {
+            settings = BodyCreationSettings(new JPH::BoxShape(ToJolt(half)),
+                                            RVec3(entity.Position.x, entity.Position.y, entity.Position.z),
+                                            Quat::sIdentity(),
+                                            entity.Physics ? EMotionType::Dynamic : EMotionType::Static,
+                                            entity.Physics ? kMoving : kNonMoving);
+        }
         settings.mAllowSleeping = true;
         settings.mFriction = 0.6f;
         m_impl->Bodies[i] = interface.CreateAndAddBody(settings, EActivation::Activate);
@@ -140,8 +154,19 @@ void PhysicsWorld::Reset(Scene& scene) {
     HX_LOG_MODULE_INFO("Jolt", "物理世界已重置：%zu 个实体", scene.Entities.size());
 }
 
-void PhysicsWorld::Update(Scene& scene, float deltaSeconds) {
-    if (!m_impl || !m_impl->Initialized || !scene.PhysicsEnabled) return;
+bool PhysicsWorld::Raycast(const Vec3& origin, const Vec3& direction, float maxDistance, Vec3& hit,
+                           float& distance) const {
+    if (!m_impl || !m_impl->Initialized || maxDistance <= 0.0f) return false;
+    const Vec3 normalized = hx::Length(direction) > 1e-6f ? hx::Normalize(direction) : Vec3{0.0f, 0.0f, -1.0f};
+    RRayCast ray(RVec3(origin.x, origin.y, origin.z), ToJolt(normalized) * maxDistance);
+    RayCastResult result;
+    if (!m_impl->System.GetNarrowPhaseQuery().CastRay(ray, result)) return false;
+    distance = result.mFraction * maxDistance;
+    hit = origin + normalized * distance;
+    return true;
+}
+
+void PhysicsWorld::Update(Scene& scene, float deltaSeconds) {    if (!m_impl || !m_impl->Initialized || !scene.PhysicsEnabled) return;
     const float dt = std::clamp(deltaSeconds, 0.0f, 0.05f);
     if (dt <= 0.0f) return;
     if (m_impl->Bodies.size() != scene.Entities.size()) Reset(scene);

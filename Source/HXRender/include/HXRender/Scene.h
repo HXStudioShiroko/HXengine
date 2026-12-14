@@ -121,6 +121,7 @@ struct Entity {
     bool Physics = false;
     bool UseGravity = true;
     bool Collision = true;
+    bool Capsule = false;
     Vec3 ColliderSize{1.0f, 1.0f, 1.0f};
     Vec3 Velocity{0.0f, 0.0f, 0.0f};
 

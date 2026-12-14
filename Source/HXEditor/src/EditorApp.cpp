@@ -1950,6 +1950,7 @@ void EditorApp::DrawInspector() {
         if (ImGui::Checkbox("物理效果（动态）", &entity.Physics)) m_sceneDirty = true;
         if (ImGui::Checkbox("使用重力", &entity.UseGravity)) m_sceneDirty = true;
         if (ImGui::Checkbox("碰撞箱", &entity.Collision)) m_sceneDirty = true;
+        if (ImGui::Checkbox("胶囊体（FPS）", &entity.Capsule)) m_sceneDirty = true;
         if (ImGui::DragFloat3("碰撞箱尺寸", &entity.ColliderSize.x, 0.02f, 0.05f, 100.0f)) m_sceneDirty = true;
         ImGui::TextDisabled("未开物理但开碰撞：作为静态碰撞体；未开碰撞：不参与碰撞");
         if (entity.ModelAsset.size() > 7 && entity.ModelAsset.substr(entity.ModelAsset.size() - 7) == ".hxskel") {

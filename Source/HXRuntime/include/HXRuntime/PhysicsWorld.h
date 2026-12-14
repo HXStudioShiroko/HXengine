@@ -13,6 +13,8 @@ public:
     ~PhysicsWorld();
     void Update(Scene& scene, float deltaSeconds);
     void Reset(Scene& scene);
+    bool Raycast(const Vec3& origin, const Vec3& direction, float maxDistance, Vec3& hit,
+                 float& distance) const;
 
 private:
     struct Impl;
