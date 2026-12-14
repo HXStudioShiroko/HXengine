@@ -330,6 +330,11 @@ bool EditorApp::Init(Window* window, const EngineConfig& config) {
         }
     }
 
+    if (m_project.IsLoaded()) {
+        m_plugins.LoadAll(FileSystem::Join(m_project.Root, "Plugins"));
+    }
+    m_focusAnimating = false;
+    m_focusTime = 0.0f;
     m_captureFrame = m_config.MaxFrames > 0 ? m_config.MaxFrames - 1 : -1;
     m_timer.Reset();
     if (!m_context.Scenes.Current().Entities.empty()) m_selected = 0;
@@ -551,6 +556,9 @@ void EditorApp::DrawMenuBar() {
         if (ImGui::MenuItem("属性动画编辑器")) m_showAnimationEditor = true;
         if (ImGui::MenuItem("GLSL 着色器编辑器")) m_showShaderEditor = true;
         if (ImGui::MenuItem("Toon / MMD 面板")) m_showToonPanel = true;
+        if (ImGui::MenuItem("重新加载插件")) {
+            if (m_project.IsLoaded()) m_plugins.LoadAll(FileSystem::Join(m_project.Root, "Plugins"));
+        }
         ImGui::EndMenu();
     }
 
@@ -4206,6 +4214,8 @@ void EditorApp::Frame() {
     }
     HandleWindowResize();
     m_frameTimeMs = m_timer.Tick() * 1000.0;
+    m_plugins.ReloadChanged();
+    m_plugins.Update(static_cast<float>(m_frameTimeMs / 1000.0));
     if (m_focusAnimating) {
         m_focusTime += static_cast<float>(m_frameTimeMs / 1000.0);
         const float t = std::clamp(m_focusTime / 0.28f, 0.0f, 1.0f);
@@ -4335,6 +4345,7 @@ void EditorApp::Shutdown() {
     }
 
     m_screenshotBuffer.Destroy(m_context.Device);
+    m_plugins.UnloadAll();
     m_postProcess.Shutdown();
     m_postTarget.Shutdown();
     for (OffscreenTarget& target : m_sideTargets) target.Shutdown();

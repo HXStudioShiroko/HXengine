@@ -10,6 +10,7 @@
 #include "HXRHI/OffscreenTarget.h"
 #include "HXRender/PostProcess.h"
 #include "HXRuntime/EngineContext.h"
+#include "HXRuntime/PluginHost.h"
 #include "TextEditor.h"
 
 #include <string>
@@ -125,6 +126,7 @@ private:
     bool RunPackagingCommand(const std::string& command, const std::string& description, uint32_t& exitCode,
                              const std::string& transcriptPath = {});
 
+    PluginHost m_plugins;
     EngineContext m_context;
     Window* m_window = nullptr;
     EngineConfig m_config;

@@ -246,7 +246,8 @@ add_library(HXRuntimeLib STATIC
     Source/HXRuntime/src/PhysicsWorld.cpp
     Source/HXRuntime/src/VideoPlayer.cpp
     Source/HXRuntime/src/TouchOverlay.cpp
-    Source/HXRuntime/src/CutscenePlayer.cpp)
+    Source/HXRuntime/src/CutscenePlayer.cpp
+    Source/HXRuntime/src/PluginHost.cpp)
 target_include_directories(HXRuntimeLib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source/HXRuntime/include")
 target_link_libraries(HXRuntimeLib PUBLIC HXRender)
 
