@@ -27,4 +27,9 @@ struct ModelData {
 // a texture to a model independently.
 bool LoadObj(const std::string& path, ModelData& out, std::string& error);
 
+// Binary chunked mesh cache used for large imported meshes. Avoids re-parsing
+// OBJ text on every runtime load.
+bool SaveHxMesh(const std::string& path, const ModelData& data, std::string& error);
+bool LoadHxMesh(const std::string& path, ModelData& out, std::string& error);
+
 } // namespace hx

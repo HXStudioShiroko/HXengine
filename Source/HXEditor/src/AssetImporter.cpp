@@ -199,10 +199,12 @@ ImportResult AssetImporter::ImportModel(Project& project, AssetDatabase& assets,
         if (!ScaleObjVertices(destination, finalScale, error)) return Failure(error);
         ModelData model;
         if (!LoadObj(destination, model, error)) return Failure("OBJ 解析失败：" + error);
+        const std::string binary = UniquePath(models, Stem(source), ".hxmesh");
+        if (!SaveHxMesh(binary, model, error)) return Failure("OBJ 转 .hxmesh 失败：" + error);
         ImportResult result;
         result.Success = true;
-        result.Message = "模型已导入：" + destination;
-        result.Entry = assets.Add(AssetType::Model, Stem(source), project.Relative(destination),
+        result.Message = "模型已导入并缓存为二进制：" + binary;
+        result.Entry = assets.Add(AssetType::Model, Stem(source), project.Relative(binary),
                                   "vertices=" + std::to_string(model.Vertices.size()) +
                                       ";indices=" + std::to_string(model.Indices.size()) +
                                       ";unit=" + std::to_string(static_cast<int>(options.Unit)) +

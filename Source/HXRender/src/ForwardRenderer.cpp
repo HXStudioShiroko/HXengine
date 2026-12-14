@@ -314,7 +314,11 @@ Mesh* ForwardRenderer::GetMesh(const std::string& assetPath) {    if (assetPath.
 
     ModelData model;
     std::string error;
-    if (!LoadObj(FileSystem::Join(m_assetRoot, assetPath), model, error)) {
+    const std::string fullPath = FileSystem::Join(m_assetRoot, assetPath);
+    const bool binaryMesh = assetPath.size() > 7 &&
+                            assetPath.substr(assetPath.size() - 7) == ".hxmesh";
+    const bool loaded = binaryMesh ? LoadHxMesh(fullPath, model, error) : LoadObj(fullPath, model, error);
+    if (!loaded) {
         HX_LOG_WARN("模型加载失败：%s (%s)", assetPath.c_str(), error.c_str());
         return nullptr;
     }

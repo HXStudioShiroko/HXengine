@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -43,6 +44,75 @@ int ResolveIndex(int value, size_t count) {
 }
 
 } // namespace
+
+bool SaveHxMesh(const std::string& path, const ModelData& data, std::string& error) {
+    error.clear();
+    if (data.Vertices.empty() || data.Indices.empty()) {
+        error = "网格为空";
+        return false;
+    }
+    std::vector<uint8_t> bytes;
+    const auto put = [&](const void* value, size_t size) {
+        const auto* source = static_cast<const uint8_t*>(value);
+        bytes.insert(bytes.end(), source, source + size);
+    };
+    const uint32_t magic = 0x454D5848; // HXME
+    const uint32_t version = 1;
+    const uint32_t vertexCount = static_cast<uint32_t>(data.Vertices.size());
+    const uint32_t indexCount = static_cast<uint32_t>(data.Indices.size());
+    const uint32_t flags = data.HasUV ? 1u : 0u;
+    put(&magic, 4);
+    put(&version, 4);
+    put(&vertexCount, 4);
+    put(&indexCount, 4);
+    put(&flags, 4);
+    put(&data.Min, sizeof(Vec3));
+    put(&data.Max, sizeof(Vec3));
+    put(data.Vertices.data(), data.Vertices.size() * sizeof(ModelVertex));
+    put(data.Indices.data(), data.Indices.size() * sizeof(uint32_t));
+    if (!FileSystem::WriteBinary(path, bytes.data(), bytes.size())) {
+        error = "写入 .hxmesh 失败";
+        return false;
+    }
+    return true;
+}
+
+bool LoadHxMesh(const std::string& path, ModelData& out, std::string& error) {
+    out = {};
+    error.clear();
+    const std::vector<uint8_t> bytes = FileSystem::ReadBinary(path);
+    size_t offset = 0;
+    const auto read = [&](void* value, size_t size) {
+        if (offset + size > bytes.size()) return false;
+        std::memcpy(value, bytes.data() + offset, size);
+        offset += size;
+        return true;
+    };
+    uint32_t magic = 0;
+    uint32_t version = 0;
+    uint32_t vertexCount = 0;
+    uint32_t indexCount = 0;
+    uint32_t flags = 0;
+    if (!read(&magic, 4) || !read(&version, 4) || magic != 0x454D5848 || version != 1 ||
+        !read(&vertexCount, 4) || !read(&indexCount, 4) || !read(&flags, 4) ||
+        vertexCount > 10000000 || indexCount > 30000000 || !read(&out.Min, sizeof(Vec3)) ||
+        !read(&out.Max, sizeof(Vec3))) {
+        error = "无效的 .hxmesh 文件";
+        return false;
+    }
+    out.HasUV = (flags & 1u) != 0;
+    if (bytes.size() - offset < static_cast<size_t>(vertexCount) * sizeof(ModelVertex) +
+                                    static_cast<size_t>(indexCount) * sizeof(uint32_t)) {
+        error = ".hxmesh 数据不完整";
+        return false;
+    }
+    out.Vertices.resize(vertexCount);
+    std::memcpy(out.Vertices.data(), bytes.data() + offset, static_cast<size_t>(vertexCount) * sizeof(ModelVertex));
+    offset += static_cast<size_t>(vertexCount) * sizeof(ModelVertex);
+    out.Indices.resize(indexCount);
+    std::memcpy(out.Indices.data(), bytes.data() + offset, static_cast<size_t>(indexCount) * sizeof(uint32_t));
+    return true;
+}
 
 bool LoadObj(const std::string& path, ModelData& out, std::string& error) {
     out = {};
