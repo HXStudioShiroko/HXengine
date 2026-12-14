@@ -1,74 +1,160 @@
 #include "HXRuntime/PhysicsWorld.h"
 
+#include "HXCore/Log.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/RegisterTypes.h>
+
 #include <algorithm>
 #include <cmath>
+#include <thread>
+
+JPH_SUPPRESS_WARNINGS
 
 namespace hx {
+
 namespace {
+using namespace JPH;
 
-Vec3 HalfExtents(const Entity& entity) {
-    return Vec3{std::abs(entity.ColliderSize.x * entity.Scale.x) * 0.5f,
-                std::abs(entity.ColliderSize.y * entity.Scale.y) * 0.5f,
-                std::abs(entity.ColliderSize.z * entity.Scale.z) * 0.5f};
+constexpr ObjectLayer kNonMoving = 0;
+constexpr ObjectLayer kMoving = 1;
+constexpr uint kNumLayers = 2;
+
+class BPLayerInterfaceImpl final : public BroadPhaseLayerInterface {
+public:
+    BPLayerInterfaceImpl() {
+        mObjectToBroadPhase[kNonMoving] = BroadPhaseLayer(0);
+        mObjectToBroadPhase[kMoving] = BroadPhaseLayer(1);
+    }
+    uint GetNumBroadPhaseLayers() const override { return kNumLayers; }
+    BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer layer) const override {
+        return mObjectToBroadPhase[std::min<uint>(layer, kNumLayers - 1)];
+    }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+    const char* GetBroadPhaseLayerName(BroadPhaseLayer layer) const override {
+        return layer == BroadPhaseLayer(0) ? "NON_MOVING" : "MOVING";
+    }
+#endif
+private:
+    BroadPhaseLayer mObjectToBroadPhase[kNumLayers];
+};
+
+class ObjectVsBroadPhaseLayerFilterImpl final : public ObjectVsBroadPhaseLayerFilter {
+public:
+    bool ShouldCollide(ObjectLayer objectLayer, BroadPhaseLayer broadPhaseLayer) const override {
+        if (objectLayer == kNonMoving) return broadPhaseLayer == BroadPhaseLayer(1);
+        return true;
+    }
+};
+
+class ObjectLayerPairFilterImpl final : public ObjectLayerPairFilter {
+public:
+    bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override {
+        if (a == kNonMoving) return b == kMoving;
+        return true;
+    }
+};
+
+JPH::Vec3 ToJolt(const hx::Vec3& v) { return JPH::Vec3(v.x, v.y, v.z); }
+hx::Vec3 FromJolt(const JPH::Vec3& v) { return hx::Vec3{v.GetX(), v.GetY(), v.GetZ()}; }
 }
 
-bool Overlap(const Entity& a, const Entity& b, Vec3& penetration, int& axis, float& direction) {
-    const Vec3 ha = HalfExtents(a);
-    const Vec3 hb = HalfExtents(b);
-    const Vec3 delta = b.Position - a.Position;
-    const Vec3 overlap{ha.x + hb.x - std::abs(delta.x), ha.y + hb.y - std::abs(delta.y),
-                       ha.z + hb.z - std::abs(delta.z)};
-    if (overlap.x <= 0.0f || overlap.y <= 0.0f || overlap.z <= 0.0f) return false;
-    axis = overlap.x < overlap.y ? (overlap.x < overlap.z ? 0 : 2) : (overlap.y < overlap.z ? 1 : 2);
-    penetration = overlap;
-    const float d = axis == 0 ? delta.x : (axis == 1 ? delta.y : delta.z);
-    direction = d >= 0.0f ? -1.0f : 1.0f;
-    return true;
-}
+struct PhysicsWorld::Impl {
+    TempAllocatorImpl Temp{10 * 1024 * 1024};
+    JobSystemThreadPool Jobs{cMaxPhysicsJobs, cMaxPhysicsBarriers,
+                              std::max(1u, std::thread::hardware_concurrency() - 1)};
+    BPLayerInterfaceImpl BroadPhaseLayers;
+    ObjectVsBroadPhaseLayerFilterImpl ObjectVsBroadPhase;
+    ObjectLayerPairFilterImpl ObjectPair;
+    PhysicsSystem System;
+    std::vector<BodyID> Bodies;
+    bool Initialized = false;
+    bool Registered = false;
 
-} // namespace
+    Impl() {
+        RegisterDefaultAllocator();
+        Factory::sInstance = new Factory();
+        RegisterTypes();
+        Registered = true;
+        System.Init(4096, 0, 4096, 4096, BroadPhaseLayers, ObjectVsBroadPhase, ObjectPair);
+        Initialized = true;
+    }
+    ~Impl() {
+        if (Initialized) {
+            BodyInterface& interface = System.GetBodyInterface();
+            for (BodyID body : Bodies) {
+                if (!body.IsInvalid()) {
+                    interface.RemoveBody(body);
+                    interface.DestroyBody(body);
+                }
+            }
+        }
+        if (Registered) {
+            UnregisterTypes();
+            delete Factory::sInstance;
+            Factory::sInstance = nullptr;
+            Registered = false;
+        }
+    }
+};
+
+PhysicsWorld::PhysicsWorld() : m_impl(std::make_unique<Impl>()) {}
+PhysicsWorld::~PhysicsWorld() = default;
 
 void PhysicsWorld::Reset(Scene& scene) {
-    for (Entity& entity : scene.Entities) entity.Velocity = {};
+    if (!m_impl || !m_impl->Initialized) return;
+    BodyInterface& interface = m_impl->System.GetBodyInterface();
+    for (BodyID body : m_impl->Bodies) {
+        if (!body.IsInvalid()) {
+            interface.RemoveBody(body);
+            interface.DestroyBody(body);
+        }
+    }
+    m_impl->Bodies.assign(scene.Entities.size(), BodyID());
+    for (size_t i = 0; i < scene.Entities.size(); ++i) {
+        Entity& entity = scene.Entities[i];
+        entity.Velocity = {};
+        if (!entity.Collision && !entity.Physics) continue;
+        const Vec3 half{std::max(0.01f, std::abs(entity.ColliderSize.x * entity.Scale.x) * 0.5f),
+                        std::max(0.01f, std::abs(entity.ColliderSize.y * entity.Scale.y) * 0.5f),
+                        std::max(0.01f, std::abs(entity.ColliderSize.z * entity.Scale.z) * 0.5f)};
+        BodyCreationSettings settings(new JPH::BoxShape(ToJolt(half)), RVec3(entity.Position.x, entity.Position.y,
+                                                                            entity.Position.z),
+                                      Quat::sIdentity(),
+                                      entity.Physics ? EMotionType::Dynamic : EMotionType::Static,
+                                      entity.Physics ? kMoving : kNonMoving);
+        settings.mAllowSleeping = true;
+        settings.mFriction = 0.6f;
+        m_impl->Bodies[i] = interface.CreateAndAddBody(settings, EActivation::Activate);
+    }
+    // Static ground fallback for scenes without a collider.
+    BodyCreationSettings ground(new JPH::BoxShape(JPH::Vec3(100.0f, 0.05f, 100.0f)), RVec3(0.0f, -0.1f, 0.0f),
+                                 Quat::sIdentity(), EMotionType::Static, kNonMoving);
+    interface.CreateAndAddBody(ground, EActivation::DontActivate);
+    HX_LOG_MODULE_INFO("Jolt", "物理世界已重置：%zu 个实体", scene.Entities.size());
 }
 
 void PhysicsWorld::Update(Scene& scene, float deltaSeconds) {
-    if (!scene.PhysicsEnabled) return;
+    if (!m_impl || !m_impl->Initialized || !scene.PhysicsEnabled) return;
     const float dt = std::clamp(deltaSeconds, 0.0f, 0.05f);
     if (dt <= 0.0f) return;
-
-    for (int i = 0; i < static_cast<int>(scene.Entities.size()); ++i) {
+    if (m_impl->Bodies.size() != scene.Entities.size()) Reset(scene);
+    m_impl->System.Update(dt, 1, &m_impl->Temp, &m_impl->Jobs);
+    BodyInterface& interface = m_impl->System.GetBodyInterface();
+    for (size_t i = 0; i < m_impl->Bodies.size() && i < scene.Entities.size(); ++i) {
+        const BodyID body = m_impl->Bodies[i];
+        if (body.IsInvalid()) continue;
         Entity& entity = scene.Entities[i];
         if (!entity.Physics) continue;
-        if (entity.UseGravity && scene.GravityEnabled) entity.Velocity += scene.Gravity * dt;
-        entity.Position += entity.Velocity * dt;
-
-        const Vec3 half = HalfExtents(entity);
-        if (entity.Position.y - half.y < 0.0f) {
-            entity.Position.y = half.y;
-            if (entity.Velocity.y < 0.0f) entity.Velocity.y = 0.0f;
-        }
-
-        for (int j = 0; j < static_cast<int>(scene.Entities.size()); ++j) {
-            if (i == j) continue;
-            const Entity& other = scene.Entities[j];
-            if (other.Physics || !other.Collision) continue;
-            Vec3 penetration;
-            int axis = 1;
-            float direction = 1.0f;
-            if (!Overlap(entity, other, penetration, axis, direction)) continue;
-            const float push = (axis == 0 ? penetration.x : (axis == 1 ? penetration.y : penetration.z)) * direction;
-            if (axis == 0) {
-                entity.Position.x += push;
-                if (entity.Velocity.x * direction < 0.0f) entity.Velocity.x = 0.0f;
-            } else if (axis == 1) {
-                entity.Position.y += push;
-                if (entity.Velocity.y * direction < 0.0f) entity.Velocity.y = 0.0f;
-            } else {
-                entity.Position.z += push;
-                if (entity.Velocity.z * direction < 0.0f) entity.Velocity.z = 0.0f;
-            }
-        }
+        const RVec3 position = interface.GetPosition(body);
+        entity.Position = Vec3{static_cast<float>(position.GetX()), static_cast<float>(position.GetY()),
+                               static_cast<float>(position.GetZ())};
     }
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HXRender/Scene.h"
+#include <memory>
 
 namespace hx {
 
@@ -8,8 +9,14 @@ namespace hx {
 // scene gravity and collide with the ground and static collider entities.
 class PhysicsWorld {
 public:
+    PhysicsWorld();
+    ~PhysicsWorld();
     void Update(Scene& scene, float deltaSeconds);
     void Reset(Scene& scene);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace hx

@@ -239,6 +239,18 @@ add_dependencies(HXRender HXShaders)
 # -----------------------------------------------------------------------------
 # HXRuntime (library + Win64 executable / Android shared library)
 # -----------------------------------------------------------------------------
+if(WIN32)
+    set(TARGET_SAMPLES OFF CACHE BOOL "" FORCE)
+    set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
+    set(TARGET_HELLO_WORLD OFF CACHE BOOL "" FORCE)
+    set(TARGET_PERFORMANCE_TEST OFF CACHE BOOL "" FORCE)
+    set(TARGET_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+    set(JPH_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+    set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/Source/ThirdParty/JoltPhysics/Build" JoltPhysics)
+endif()
+
 add_library(HXRuntimeLib STATIC
     Source/HXRuntime/src/EngineContext.cpp
     Source/HXRuntime/src/RuntimeApp.cpp
@@ -250,6 +262,10 @@ add_library(HXRuntimeLib STATIC
     Source/HXRuntime/src/PluginHost.cpp)
 target_include_directories(HXRuntimeLib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source/HXRuntime/include")
 target_link_libraries(HXRuntimeLib PUBLIC HXRender)
+if(WIN32)
+    target_link_libraries(HXRuntimeLib PRIVATE Jolt)
+    target_include_directories(HXRuntimeLib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/ThirdParty/JoltPhysics")
+endif()
 
 if(WIN32 AND HX_BUILD_RUNTIME)
     add_executable(HXRuntime Source/HXRuntime/src/MainWin32.cpp "${CMAKE_BINARY_DIR}/generated/HXEngine.rc")
