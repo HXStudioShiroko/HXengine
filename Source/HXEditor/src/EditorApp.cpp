@@ -1833,6 +1833,38 @@ void EditorApp::DrawInspector() {
         ImGui::TextDisabled("视口内：W 移动 / E 旋转 / R 缩放，拖拽彩色轴");
 
         ImGui::SeparatorText("材质");
+        const char* materialLabel = entity.MaterialName.empty() ? "无" : entity.MaterialName.c_str();
+        if (ImGui::BeginCombo("材质资源", materialLabel)) {
+            if (ImGui::Selectable("无", entity.MaterialName.empty())) {
+                entity.MaterialName.clear();
+                m_sceneDirty = true;
+            }
+            for (const Material& material : scene.Materials) {
+                if (ImGui::Selectable(material.Name.c_str(), entity.MaterialName == material.Name)) {
+                    entity.MaterialName = material.Name;
+                    entity.Color = material.BaseColor;
+                    entity.Metallic = material.Metallic;
+                    entity.Roughness = material.Roughness;
+                    entity.Toon = material.Toon;
+                    entity.ToonThreshold = material.ToonThreshold;
+                    m_sceneDirty = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::Button("保存当前材质为资源")) {
+            PushUndo();
+            Material material;
+            material.Name = "材质 " + std::to_string(scene.Materials.size() + 1);
+            material.BaseColor = entity.Color;
+            material.Metallic = entity.Metallic;
+            material.Roughness = entity.Roughness;
+            material.Toon = entity.Toon;
+            material.ToonThreshold = entity.ToonThreshold;
+            scene.Materials.push_back(material);
+            entity.MaterialName = material.Name;
+            m_sceneDirty = true;
+        }
         if (ImGui::ColorEdit4("颜色", &entity.Color.x)) m_sceneDirty = true;
         if (ImGui::SliderFloat("金属度", &entity.Metallic, 0.0f, 1.0f)) m_sceneDirty = true;
         if (ImGui::SliderFloat("粗糙度", &entity.Roughness, 0.0f, 1.0f)) m_sceneDirty = true;

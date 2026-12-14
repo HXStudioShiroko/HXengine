@@ -13,7 +13,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 18;
+constexpr uint32_t kSceneVersion = 19;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -331,7 +331,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 18)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 19)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -394,6 +394,21 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                 if (!reader.Read(light.Radius)) return false;
             }
         }
+        if (version >= 19) {
+            uint32_t materialCount = 0;
+            if (!reader.Read(materialCount) || materialCount > 256) return false;
+            scene.Materials.resize(materialCount);
+            for (Material& material : scene.Materials) {
+                int32_t toon = 0;
+                if (!reader.ReadString(material.Name)) return false;
+                if (!reader.ReadVec4(material.BaseColor)) return false;
+                if (!reader.Read(material.Metallic)) return false;
+                if (!reader.Read(material.Roughness)) return false;
+                if (!reader.Read(material.ToonThreshold)) return false;
+                if (!reader.Read(toon)) return false;
+                material.Toon = toon != 0;
+            }
+        }
 
         if (version >= 3) {
             uint32_t cutsceneCount = 0;
@@ -446,6 +461,9 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                 int32_t once = 1;
                 if (!reader.ReadString(entity.ModelAsset)) return false;
                 if (!reader.ReadString(entity.TextureAsset)) return false;
+                if (version >= 19) {
+                    if (!reader.ReadString(entity.MaterialName)) return false;
+                }
                 if (!reader.Read(portal)) return false;
                 if (!reader.Read(entity.SequenceDelay)) return false;
                 if (!reader.ReadString(entity.Cutscene)) return false;
@@ -636,6 +654,15 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             WriteValue(data, light.Intensity);
             WriteValue(data, light.Radius);
         }
+        WriteValue(data, static_cast<uint32_t>(scene.Materials.size()));
+        for (const Material& material : scene.Materials) {
+            WriteString(data, material.Name);
+            WriteVec4(data, material.BaseColor);
+            WriteValue(data, material.Metallic);
+            WriteValue(data, material.Roughness);
+            WriteValue(data, material.ToonThreshold);
+            WriteValue(data, static_cast<int32_t>(material.Toon ? 1 : 0));
+        }
         WriteValue(data, static_cast<uint32_t>(scene.Cutscenes.size()));
         for (const Cutscene& cutscene : scene.Cutscenes) WriteCutscene(data, cutscene);
         WriteString(data, scene.OpenCutscene);
@@ -660,6 +687,7 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             WriteValue(data, entity.TriggerRadius);
             WriteString(data, entity.ModelAsset);
             WriteString(data, entity.TextureAsset);
+            WriteString(data, entity.MaterialName);
             WriteValue(data, static_cast<int32_t>(entity.Portal));
             WriteValue(data, entity.SequenceDelay);
             WriteString(data, entity.Cutscene);

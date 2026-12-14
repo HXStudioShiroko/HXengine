@@ -74,6 +74,14 @@ bool ForwardRenderer::Init(VulkanContext& context, VkRenderPass sceneRenderPass,
     m_renderPass = sceneRenderPass;
     framesInFlight = framesInFlight < 1 ? 1 : (framesInFlight > 3 ? 3 : framesInFlight);
 
+    const std::string pipelineCachePath = FileSystem::Join(FileSystem::ExecutableDir(), "Cache/pipeline.cache");
+    const std::vector<uint8_t> pipelineCacheData = FileSystem::ReadBinary(pipelineCachePath);
+    VkPipelineCacheCreateInfo pipelineCacheInfo{};
+    pipelineCacheInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+    pipelineCacheInfo.initialDataSize = pipelineCacheData.size();
+    pipelineCacheInfo.pInitialData = pipelineCacheData.empty() ? nullptr : pipelineCacheData.data();
+    vkCreatePipelineCache(context.Device, &pipelineCacheInfo, nullptr, &m_pipelineCache);
+
     if (!CreateTextureResources(context)) return false;
     if (!CreateDescriptorResources(context, framesInFlight)) return false;
 
@@ -669,7 +677,7 @@ bool ForwardRenderer::CreateShadowResources(VulkanContext& context) {
     pipelineInfo.layout = m_shadowPipelineLayout;
     pipelineInfo.renderPass = m_shadowRenderPass;
     pipelineInfo.subpass = 0;
-    const VkResult result = vkCreateGraphicsPipelines(context.Device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr,
+    const VkResult result = vkCreateGraphicsPipelines(context.Device, m_pipelineCache, 1, &pipelineInfo, nullptr,
                                                       &m_shadowPipeline);
     vkDestroyShaderModule(context.Device, vertex, nullptr);
     vkDestroyShaderModule(context.Device, fragment, nullptr);
@@ -825,7 +833,7 @@ VkPipeline ForwardRenderer::BuildPipeline(VulkanContext& context, const uint32_t
     pipelineInfo.subpass = 0;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
-    const VkResult result = vkCreateGraphicsPipelines(context.Device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
+    const VkResult result = vkCreateGraphicsPipelines(context.Device, m_pipelineCache, 1, &pipelineInfo, nullptr, &pipeline);
     vkDestroyShaderModule(context.Device, vertexModule, nullptr);
     vkDestroyShaderModule(context.Device, fragmentModule, nullptr);
     if (result != VK_SUCCESS) {
@@ -1208,6 +1216,18 @@ void ForwardRenderer::Shutdown() {
     if (m_texturePool) vkDestroyDescriptorPool(context.Device, m_texturePool, nullptr);
     if (m_setLayout) vkDestroyDescriptorSetLayout(context.Device, m_setLayout, nullptr);
     if (m_textureSetLayout) vkDestroyDescriptorSetLayout(context.Device, m_textureSetLayout, nullptr);
+    if (m_pipelineCache) {
+        size_t cacheSize = 0;
+        vkGetPipelineCacheData(context.Device, m_pipelineCache, &cacheSize, nullptr);
+        if (cacheSize > 0) {
+            std::vector<uint8_t> cacheData(cacheSize);
+            vkGetPipelineCacheData(context.Device, m_pipelineCache, &cacheSize, cacheData.data());
+            FileSystem::WriteBinary(FileSystem::Join(FileSystem::ExecutableDir(), "Cache/pipeline.cache"),
+                                    cacheData.data(), cacheData.size());
+        }
+        vkDestroyPipelineCache(context.Device, m_pipelineCache, nullptr);
+        m_pipelineCache = VK_NULL_HANDLE;
+    }
 
     m_meshPipeline = VK_NULL_HANDLE;
     m_unlitPipeline = VK_NULL_HANDLE;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HXRender/Camera.h"
+#include "HXRender/Material.h"
 
 #include <cstdint>
 #include <string>
@@ -94,6 +95,7 @@ struct Entity {
     // built-in cube; an image can be rendered as a textured quad.
     std::string ModelAsset;
     std::string TextureAsset;
+    std::string MaterialName;
     // GIF / frame-sequence playback. FrameDirectory is project-relative and
     // FrameCount 0 means a static image.
     std::string FrameDirectory;
@@ -163,6 +165,7 @@ public:
     float GridHeight = -1.0f;
     float GridAlpha = 0.55f;
     std::vector<PointLight> PointLights;
+    std::vector<Material> Materials;
 
     bool CameraControlled = false;
     float CameraMoveSpeed = 4.0f;
