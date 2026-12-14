@@ -13,6 +13,7 @@
 #include "HXRuntime/CutscenePlayer.h"
 #include "HXRuntime/TouchOverlay.h"
 #include "HXRuntime/VideoPlayer.h"
+#include "HXCore/Log.h"
 
 namespace hx {
 

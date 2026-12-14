@@ -71,9 +71,8 @@ hx::Vec3 FromJolt(const JPH::Vec3& v) { return hx::Vec3{v.GetX(), v.GetY(), v.Ge
 }
 
 struct PhysicsWorld::Impl {
-    TempAllocatorImpl Temp{10 * 1024 * 1024};
-    JobSystemThreadPool Jobs{cMaxPhysicsJobs, cMaxPhysicsBarriers,
-                              std::max(1u, std::thread::hardware_concurrency() - 1)};
+    std::unique_ptr<TempAllocatorImpl> Temp;
+    std::unique_ptr<JobSystemThreadPool> Jobs;
     BPLayerInterfaceImpl BroadPhaseLayers;
     ObjectVsBroadPhaseLayerFilterImpl ObjectVsBroadPhase;
     ObjectLayerPairFilterImpl ObjectPair;
@@ -87,6 +86,9 @@ struct PhysicsWorld::Impl {
         RegisterDefaultAllocator();
         Factory::sInstance = new Factory();
         RegisterTypes();
+        Temp = std::make_unique<TempAllocatorImpl>(10 * 1024 * 1024);
+        Jobs = std::make_unique<JobSystemThreadPool>(
+            cMaxPhysicsJobs, cMaxPhysicsBarriers, std::max(1u, std::thread::hardware_concurrency() - 1));
         Registered = true;
         System.Init(4096, 0, 4096, 4096, BroadPhaseLayers, ObjectVsBroadPhase, ObjectPair);
         Initialized = true;
@@ -183,7 +185,7 @@ void PhysicsWorld::UpdateCharacter(const Vec3& position, const Vec3& velocity, c
     m_impl->Character->SetLinearVelocity(ToJolt(velocity));
     CharacterVirtual::ExtendedUpdateSettings updateSettings;
     m_impl->Character->ExtendedUpdate(deltaSeconds, ToJolt(gravity), updateSettings, BroadPhaseLayerFilter(),
-                                      ObjectLayerFilter(), BodyFilter(), ShapeFilter(), m_impl->Temp);
+                                      ObjectLayerFilter(), BodyFilter(), ShapeFilter(), *m_impl->Temp);
     outPosition = FromJolt(m_impl->Character->GetPosition());
     grounded = m_impl->Character->IsSupported();
 }
@@ -192,7 +194,7 @@ void PhysicsWorld::Update(Scene& scene, float deltaSeconds) {    if (!m_impl || 
     const float dt = std::clamp(deltaSeconds, 0.0f, 0.05f);
     if (dt <= 0.0f) return;
     if (m_impl->Bodies.size() != scene.Entities.size()) Reset(scene);
-    m_impl->System.Update(dt, 1, &m_impl->Temp, &m_impl->Jobs);
+    m_impl->System.Update(dt, 1, m_impl->Temp.get(), m_impl->Jobs.get());
     BodyInterface& interface = m_impl->System.GetBodyInterface();
     for (size_t i = 0; i < m_impl->Bodies.size() && i < scene.Entities.size(); ++i) {
         const BodyID body = m_impl->Bodies[i];
