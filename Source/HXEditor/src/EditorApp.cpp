@@ -333,6 +333,9 @@ bool EditorApp::Init(Window* window, const EngineConfig& config) {
     if (m_project.IsLoaded()) {
         m_plugins.LoadAll(FileSystem::Join(m_project.Root, "Plugins"));
     }
+    if (m_plugins.LoadedNames().empty()) {
+        m_plugins.LoadAll(FileSystem::Join(FileSystem::ExecutableDir(), "Plugins"));
+    }
     m_focusAnimating = false;
     m_focusTime = 0.0f;
     m_captureFrame = m_config.MaxFrames > 0 ? m_config.MaxFrames - 1 : -1;

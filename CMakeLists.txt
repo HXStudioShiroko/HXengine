@@ -305,6 +305,14 @@ if(WIN32 AND HX_BUILD_EDITOR)
         "${CMAKE_CURRENT_SOURCE_DIR}/Source/ThirdParty/assimp/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/Source/ThirdParty/ImGuiColorTextEdit")
     target_link_libraries(HXEditor PRIVATE HXRuntimeLib HXImGui dwmapi comdlg32 dbghelp)
+    add_library(SamplePlugin SHARED Source/Samples/PluginSample/PluginSample.cpp)
+    set_target_properties(SamplePlugin PROPERTIES OUTPUT_NAME "SamplePlugin")
+    add_dependencies(HXEditor SamplePlugin)
+    add_custom_command(TARGET SamplePlugin POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:SamplePlugin>/Plugins"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SamplePlugin>"
+                "$<TARGET_FILE_DIR:SamplePlugin>/Plugins/SamplePlugin.dll"
+        COMMENT "Copying sample plugin")
     add_custom_command(TARGET HXEditor POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/Config" "$<TARGET_FILE_DIR:HXEditor>/Config"
