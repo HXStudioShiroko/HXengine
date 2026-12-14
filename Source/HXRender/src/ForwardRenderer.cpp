@@ -12,6 +12,7 @@
 #include "HXShaders.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -42,6 +43,7 @@ struct FrameUniforms {
     Mat4 ViewProjection;
     Vec4 LightDirection;
     Vec4 CameraPosition;
+    Vec4 AmbientTime;
 };
 
 struct PushConstants {
@@ -49,7 +51,7 @@ struct PushConstants {
     Vec4 Color;
 };
 
-static_assert(sizeof(FrameUniforms) == 96, "FrameUniforms must match the GLSL std140 layout");
+static_assert(sizeof(FrameUniforms) == 112, "FrameUniforms must match the GLSL std140 layout");
 static_assert(sizeof(PushConstants) == 80, "PushConstants must match the GLSL push constant layout");
 
 } // namespace
@@ -589,6 +591,9 @@ void ForwardRenderer::UpdateFrame(VulkanContext& context, uint32_t frameIndex, c
     uniforms.ViewProjection = camera.ViewProjection();
     uniforms.LightDirection = Vec4(Normalize(scene.LightDirection), 0.0f);
     uniforms.CameraPosition = Vec4(camera.Position(), 1.0f);
+    static const auto start = std::chrono::steady_clock::now();
+    const float time = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+    uniforms.AmbientTime = Vec4{scene.Ambient, scene.Ambient * 0.9f, scene.Ambient * 1.1f, time};
 
     void* data = m_frameBuffers[frameIndex].Map(context);
     std::memcpy(data, &uniforms, sizeof(uniforms));

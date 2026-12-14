@@ -38,7 +38,10 @@ private:
     VkDescriptorPool m_texturePool = VK_NULL_HANDLE;
     VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_batchPipeline = VK_NULL_HANDLE;
     Buffer m_quad;
+    Buffer m_batchVertices;
+    VkDeviceSize m_batchCapacity = 0;
     Texture2D m_whiteTexture;
     VkDescriptorSet m_whiteTextureSet = VK_NULL_HANDLE;
     std::unordered_map<const Texture2D*, VkDescriptorSet> m_textureSets;

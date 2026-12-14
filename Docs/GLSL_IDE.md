@@ -64,6 +64,7 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     mat4 viewProjection;
     vec4 lightDirection;
     vec4 cameraPosition;
+    vec4 ambientTime; // rgb=ambient, w=time
 } frame;
 
 layout(set = 1, binding = 0) uniform sampler2D albedo;
@@ -89,6 +90,7 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     mat4 viewProjection;
     vec4 lightDirection;
     vec4 cameraPosition;
+    vec4 ambientTime; // rgb=ambient, w=time
 } frame;
 layout(set = 1, binding = 0) uniform sampler2D albedo;
 

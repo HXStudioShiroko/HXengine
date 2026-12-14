@@ -4,6 +4,7 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     mat4 viewProjection;
     vec4 lightDirection;
     vec4 cameraPosition;
+    vec4 ambientTime;
 } frame;
 
 layout(set = 1, binding = 0) uniform sampler2D albedo;
@@ -24,7 +25,7 @@ void main() {
     vec3 light = normalize(-frame.lightDirection.xyz);
     float direct = max(dot(normal, light), 0.0);
 
-    float ambient = 0.22 + 0.16 * max(normal.y, 0.0);
+    float ambient = frame.ambientTime.x + 0.16 * max(normal.y, 0.0);
     vec4 texel = texture(albedo, vUV);
     vec3 base = vColor.rgb * texel.rgb;
     vec3 color = base * (ambient + 0.78 * direct);
