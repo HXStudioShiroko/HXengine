@@ -103,6 +103,9 @@ bool ForwardRenderer::Init(VulkanContext& context, VkRenderPass sceneRenderPass,
                                    std::vector<uint32_t>(quadIndices, quadIndices + 6))) {
         return false;
     }
+    if (!CreateShadowResources(context)) {
+        HX_LOG_WARN("方向光阴影资源创建失败，继续使用无阴影渲染");
+    }
 
     HX_LOG_INFO("前向渲染器已就绪：网格/纹理/OBJ + 网格线管线，%u 帧并行", framesInFlight);
     return true;
@@ -121,7 +124,18 @@ bool ForwardRenderer::CreateDescriptorResources(VulkanContext& context, uint32_t
     layoutInfo.pBindings = &binding;
     HX_VK_CHECK(vkCreateDescriptorSetLayout(context.Device, &layoutInfo, nullptr, &m_setLayout));
 
-    VkDescriptorSetLayout setLayouts[] = {m_setLayout, m_textureSetLayout};
+    VkDescriptorSetLayoutBinding shadowBinding{};
+    shadowBinding.binding = 0;
+    shadowBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    shadowBinding.descriptorCount = 1;
+    shadowBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo shadowLayoutInfo{};
+    shadowLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    shadowLayoutInfo.bindingCount = 1;
+    shadowLayoutInfo.pBindings = &shadowBinding;
+    HX_VK_CHECK(vkCreateDescriptorSetLayout(context.Device, &shadowLayoutInfo, nullptr, &m_shadowSetLayout));
+
+    VkDescriptorSetLayout setLayouts[] = {m_setLayout, m_textureSetLayout, m_shadowSetLayout};
     VkPushConstantRange pushRange{};
     pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     pushRange.offset = 0;
@@ -129,7 +143,7 @@ bool ForwardRenderer::CreateDescriptorResources(VulkanContext& context, uint32_t
 
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
     pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayoutInfo.setLayoutCount = 2;
+    pipelineLayoutInfo.setLayoutCount = 3;
     pipelineLayoutInfo.pSetLayouts = setLayouts;
     pipelineLayoutInfo.pushConstantRangeCount = 1;
     pipelineLayoutInfo.pPushConstantRanges = &pushRange;
@@ -462,8 +476,217 @@ void ForwardRenderer::ClearAssetCaches() {
     vkUpdateDescriptorSets(m_context->Device, 1, &write, 0, nullptr);
 }
 
-VkPipeline ForwardRenderer::BuildPipeline(VulkanContext& context, const uint32_t* vertexSpirv, uint32_t vertexWords,
-                                          const uint32_t* fragmentSpirv, uint32_t fragmentWords, bool gridPipeline) {
+bool ForwardRenderer::CreateShadowResources(VulkanContext& context) {
+    constexpr uint32_t kShadowSize = 2048;
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.extent = {kShadowSize, kShadowSize, 1};
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.format = VK_FORMAT_D32_SFLOAT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateImage(context.Device, &imageInfo, nullptr, &m_shadowImage) != VK_SUCCESS) return false;
+    VkMemoryRequirements requirements{};
+    vkGetImageMemoryRequirements(context.Device, m_shadowImage, &requirements);
+    VkMemoryAllocateInfo allocate{};
+    allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocate.allocationSize = requirements.size;
+    allocate.memoryTypeIndex = FindMemoryType(context, requirements.memoryTypeBits,
+                                              VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (vkAllocateMemory(context.Device, &allocate, nullptr, &m_shadowMemory) != VK_SUCCESS) return false;
+    vkBindImageMemory(context.Device, m_shadowImage, m_shadowMemory, 0);
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = m_shadowImage;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = VK_FORMAT_D32_SFLOAT;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.layerCount = 1;
+    if (vkCreateImageView(context.Device, &viewInfo, nullptr, &m_shadowView) != VK_SUCCESS) return false;
+
+    VkSamplerCreateInfo samplerInfo{};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = VK_FILTER_LINEAR;
+    samplerInfo.minFilter = VK_FILTER_LINEAR;
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+    if (vkCreateSampler(context.Device, &samplerInfo, nullptr, &m_shadowSampler) != VK_SUCCESS) return false;
+
+    VkAttachmentDescription depthAttachment{};
+    depthAttachment.format = VK_FORMAT_D32_SFLOAT;
+    depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+    depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    depthAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    depthAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depthAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    depthAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    VkAttachmentReference depthReference{0, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 0;
+    subpass.pDepthStencilAttachment = &depthReference;
+    VkSubpassDependency dependency{};
+    dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependency.dstSubpass = 0;
+    dependency.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    dependency.dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dependency.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    dependency.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    VkAttachmentReference unused{};
+    (void)unused;
+    VkRenderPassCreateInfo renderPassInfo{};
+    renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    renderPassInfo.attachmentCount = 1;
+    renderPassInfo.pAttachments = &depthAttachment;
+    renderPassInfo.subpassCount = 1;
+    renderPassInfo.pSubpasses = &subpass;
+    renderPassInfo.dependencyCount = 1;
+    renderPassInfo.pDependencies = &dependency;
+    if (vkCreateRenderPass(context.Device, &renderPassInfo, nullptr, &m_shadowRenderPass) != VK_SUCCESS) return false;
+
+    VkFramebufferCreateInfo framebufferInfo{};
+    framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    framebufferInfo.renderPass = m_shadowRenderPass;
+    framebufferInfo.attachmentCount = 1;
+    framebufferInfo.pAttachments = &m_shadowView;
+    framebufferInfo.width = kShadowSize;
+    framebufferInfo.height = kShadowSize;
+    framebufferInfo.layers = 1;
+    if (vkCreateFramebuffer(context.Device, &framebufferInfo, nullptr, &m_shadowFramebuffer) != VK_SUCCESS ||
+        m_shadowFramebuffer == VK_NULL_HANDLE) {
+        return false;
+    }
+
+    VkPushConstantRange pushRange{};
+    pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    pushRange.size = sizeof(Mat4) * 2;
+    VkPipelineLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &pushRange;
+    if (vkCreatePipelineLayout(context.Device, &layoutInfo, nullptr, &m_shadowPipelineLayout) != VK_SUCCESS) {
+        return false;
+    }
+
+    VkShaderModule vertex = CreateShaderModule(context.Device, shaders::kShadowVert, shaders::kShadowVertSize);
+    VkShaderModule fragment = CreateShaderModule(context.Device, shaders::kShadowFrag, shaders::kShadowFragSize);
+    if (!vertex || !fragment) {
+        if (vertex) vkDestroyShaderModule(context.Device, vertex, nullptr);
+        if (fragment) vkDestroyShaderModule(context.Device, fragment, nullptr);
+        return false;
+    }
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertex;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragment;
+    stages[1].pName = "main";
+    VkVertexInputBindingDescription binding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription attribute{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Position)};
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 1;
+    vertexInput.pVertexAttributeDescriptions = &attribute;
+    VkPipelineInputAssemblyStateCreateInfo input{};
+    input.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    input.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster{};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    raster.depthBiasEnable = VK_TRUE;
+    raster.depthBiasConstantFactor = 1.5f;
+    raster.depthBiasSlopeFactor = 2.0f;
+    VkPipelineMultisampleStateCreateInfo multisample{};
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depthState{};
+    depthState.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthState.depthTestEnable = VK_TRUE;
+    depthState.depthWriteEnable = VK_TRUE;
+    depthState.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+    VkPipelineColorBlendStateCreateInfo colorBlend{};
+    colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
+    VkGraphicsPipelineCreateInfo pipelineInfo{};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipelineInfo.stageCount = 2;
+    pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &input;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &raster;
+    pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pDepthStencilState = &depthState;
+    pipelineInfo.pColorBlendState = &colorBlend;
+    pipelineInfo.pDynamicState = &dynamic;
+    pipelineInfo.layout = m_shadowPipelineLayout;
+    pipelineInfo.renderPass = m_shadowRenderPass;
+    pipelineInfo.subpass = 0;
+    const VkResult result = vkCreateGraphicsPipelines(context.Device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr,
+                                                      &m_shadowPipeline);
+    vkDestroyShaderModule(context.Device, vertex, nullptr);
+    vkDestroyShaderModule(context.Device, fragment, nullptr);
+    if (result != VK_SUCCESS) return false;
+
+    VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
+    VkDescriptorPoolCreateInfo poolInfo{};
+    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.maxSets = 1;
+    poolInfo.poolSizeCount = 1;
+    poolInfo.pPoolSizes = &poolSize;
+    if (vkCreateDescriptorPool(context.Device, &poolInfo, nullptr, &m_shadowDescriptorPool) != VK_SUCCESS) {
+        return false;
+    }
+    VkDescriptorSetAllocateInfo allocateSet{};
+    allocateSet.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocateSet.descriptorPool = m_shadowDescriptorPool;
+    allocateSet.descriptorSetCount = 1;
+    allocateSet.pSetLayouts = &m_shadowSetLayout;
+    if (vkAllocateDescriptorSets(context.Device, &allocateSet, &m_shadowSet) != VK_SUCCESS) return false;
+    VkDescriptorImageInfo shadowInfo{};
+    shadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    shadowInfo.imageView = m_shadowView;
+    shadowInfo.sampler = m_shadowSampler;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = m_shadowSet;
+    write.dstBinding = 0;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.descriptorCount = 1;
+    write.pImageInfo = &shadowInfo;
+    vkUpdateDescriptorSets(context.Device, 1, &write, 0, nullptr);
+    return true;
+}
+
+VkPipeline ForwardRenderer::BuildPipeline(VulkanContext& context, const uint32_t* vertexSpirv,
+                                          uint32_t vertexWords, const uint32_t* fragmentSpirv,
+                                          uint32_t fragmentWords, bool gridPipeline) {
     VkShaderModule vertexModule = CreateShaderModule(context.Device, vertexSpirv, vertexWords);
     VkShaderModule fragmentModule = CreateShaderModule(context.Device, fragmentSpirv, fragmentWords);
     if (!vertexModule || !fragmentModule) {
@@ -612,12 +835,112 @@ void ForwardRenderer::UpdateFrame(VulkanContext& context, uint32_t frameIndex, c
         uniforms.Lights[i + 1].Color = Vec4(light.Color, 1.0f);
         uniforms.Lights[i + 1].Params = Vec4{light.Intensity, light.Radius, 0.0f, 0.0f};
     }
-    uniforms.LightSpace = Mat4::Identity();
+    uniforms.LightSpace = ComputeLightSpace(scene);
+    m_lightSpace = uniforms.LightSpace;
     uniforms.ShadowParams = Vec4{0.0015f, 0.0f, 0.0f, 0.0f};
 
     void* data = m_frameBuffers[frameIndex].Map(context);
     std::memcpy(data, &uniforms, sizeof(uniforms));
     m_frameBuffers[frameIndex].Unmap(context);
+}
+
+Mat4 ForwardRenderer::ComputeLightSpace(const Scene& scene) const {
+    Vec3 center{0.0f, 0.0f, 0.0f};
+    float radius = 12.0f;
+    if (!scene.Entities.empty()) {
+        Vec3 min = scene.Entities.front().Position;
+        Vec3 max = min;
+        for (const Entity& entity : scene.Entities) {
+            const float extent = std::max({std::abs(entity.Scale.x), std::abs(entity.Scale.y),
+                                           std::abs(entity.Scale.z), 0.5f});
+            min.x = std::min(min.x, entity.Position.x - extent);
+            min.y = std::min(min.y, entity.Position.y - extent);
+            min.z = std::min(min.z, entity.Position.z - extent);
+            max.x = std::max(max.x, entity.Position.x + extent);
+            max.y = std::max(max.y, entity.Position.y + extent);
+            max.z = std::max(max.z, entity.Position.z + extent);
+        }
+        center = (min + max) * 0.5f;
+        radius = std::max(6.0f, Length(max - min) * 0.55f);
+    }
+    const Vec3 lightDirection = Normalize(scene.LightDirection);
+    const Vec3 eye = center - lightDirection * (radius * 2.2f);
+    Vec3 up{0.0f, 1.0f, 0.0f};
+    if (std::abs(Dot(lightDirection, up)) > 0.98f) up = Vec3{0.0f, 0.0f, 1.0f};
+    const Mat4 view = Mat4::LookAt(eye, center, up);
+    const Mat4 projection = Mat4::Ortho(-radius, radius, -radius, radius, 0.05f, radius * 6.0f);
+    return projection * view;
+}
+
+void ForwardRenderer::RenderShadowMap(VkCommandBuffer commandBuffer, const Scene& scene) {
+    if (!m_shadowPipeline || !m_shadowFramebuffer || !m_shadowRenderPass) return;
+    m_lightSpace = ComputeLightSpace(scene);
+    VkClearValue clear{};
+    clear.depthStencil = {1.0f, 0};
+    VkRenderPassBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    begin.renderPass = m_shadowRenderPass;
+    begin.framebuffer = m_shadowFramebuffer;
+    begin.renderArea.extent = {2048, 2048};
+    begin.clearValueCount = 1;
+    begin.pClearValues = &clear;
+    vkCmdBeginRenderPass(commandBuffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport viewport{0.0f, 0.0f, 2048.0f, 2048.0f, 0.0f, 1.0f};
+    VkRect2D scissor{{0, 0}, {2048, 2048}};
+    vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+    vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
+    const VkDeviceSize offset = 0;
+    for (const Entity& entity : scene.Entities) {
+        if (!entity.Visible || entity.Terrain.Enabled) continue;
+        const Mesh* mesh = nullptr;
+        if (!entity.ModelAsset.empty() &&
+            !(entity.ModelAsset.size() > 7 && entity.ModelAsset.substr(entity.ModelAsset.size() - 7) == ".hxskel")) {
+            mesh = GetMesh(entity.ModelAsset);
+        } else if (entity.ModelAsset.empty()) {
+            mesh = &m_cube;
+        }
+        if (!mesh || !mesh->VertexBuffer()) continue;
+        struct ShadowPush {
+            Mat4 LightSpace;
+            Mat4 Model;
+        } push{m_lightSpace, entity.ModelMatrix()};
+        VkBuffer vertexBuffer = mesh->VertexBuffer();
+        vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
+        vkCmdPushConstants(commandBuffer, m_shadowPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
+        if (mesh->IsIndexed()) {
+            vkCmdBindIndexBuffer(commandBuffer, mesh->IndexBuffer(), 0, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(commandBuffer, mesh->IndexCount(), 1, 0, 0, 0);
+        } else {
+            vkCmdDraw(commandBuffer, mesh->VertexCount(), 1, 0, 0);
+        }
+    }
+    vkCmdEndRenderPass(commandBuffer);
+}
+
+void ForwardRenderer::DestroyShadowResources() {
+    if (!m_context) return;
+    if (m_shadowPipeline) vkDestroyPipeline(m_context->Device, m_shadowPipeline, nullptr);
+    if (m_shadowPipelineLayout) vkDestroyPipelineLayout(m_context->Device, m_shadowPipelineLayout, nullptr);
+    if (m_shadowDescriptorPool) vkDestroyDescriptorPool(m_context->Device, m_shadowDescriptorPool, nullptr);
+    if (m_shadowFramebuffer) vkDestroyFramebuffer(m_context->Device, m_shadowFramebuffer, nullptr);
+    if (m_shadowRenderPass) vkDestroyRenderPass(m_context->Device, m_shadowRenderPass, nullptr);
+    if (m_shadowSampler) vkDestroySampler(m_context->Device, m_shadowSampler, nullptr);
+    if (m_shadowView) vkDestroyImageView(m_context->Device, m_shadowView, nullptr);
+    if (m_shadowImage) vkDestroyImage(m_context->Device, m_shadowImage, nullptr);
+    if (m_shadowMemory) vkFreeMemory(m_context->Device, m_shadowMemory, nullptr);
+    if (m_shadowSetLayout) vkDestroyDescriptorSetLayout(m_context->Device, m_shadowSetLayout, nullptr);
+    m_shadowPipeline = VK_NULL_HANDLE;
+    m_shadowPipelineLayout = VK_NULL_HANDLE;
+    m_shadowDescriptorPool = VK_NULL_HANDLE;
+    m_shadowFramebuffer = VK_NULL_HANDLE;
+    m_shadowRenderPass = VK_NULL_HANDLE;
+    m_shadowSampler = VK_NULL_HANDLE;
+    m_shadowView = VK_NULL_HANDLE;
+    m_shadowImage = VK_NULL_HANDLE;
+    m_shadowMemory = VK_NULL_HANDLE;
+    m_shadowSetLayout = VK_NULL_HANDLE;
+    m_shadowSet = VK_NULL_HANDLE;
 }
 
 void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& scene, VkExtent2D viewport,
@@ -641,6 +964,10 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
                             nullptr);
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1, 1,
                             &m_whiteTextureSet, 0, nullptr);
+    if (m_shadowSet != VK_NULL_HANDLE) {
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 2, 1,
+                                &m_shadowSet, 0, nullptr);
+    }
 
     m_lastDrawCalls = 0;
     const VkDeviceSize offset = 0;
@@ -807,6 +1134,7 @@ void ForwardRenderer::Shutdown() {
     m_spineRenderer.Shutdown();
     m_cube.Destroy(context);
     m_quad.Destroy(context);
+    DestroyShadowResources();
     m_grid.Destroy(context);
     for (Buffer& buffer : m_frameBuffers) buffer.Destroy(context);
     m_descriptorSets.clear();

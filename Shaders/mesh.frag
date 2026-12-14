@@ -18,6 +18,7 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
 } frame;
 
 layout(set = 1, binding = 0) uniform sampler2D albedo;
+layout(set = 2, binding = 0) uniform sampler2D shadowMap;
 
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vWorldPosition;
@@ -37,6 +38,24 @@ void main() {
     float ambient = frame.ambientTime.x + 0.16 * max(normal.y, 0.0);
     vec3 color = base * ambient;
 
+    float shadow = 1.0;
+    vec4 lightClip = frame.lightSpace * vec4(vWorldPosition, 1.0);
+    vec3 lightNdc = lightClip.xyz / max(lightClip.w, 0.0001);
+    vec2 shadowUv = lightNdc.xy * 0.5 + 0.5;
+    if (shadowUv.x > 0.0 && shadowUv.x < 1.0 && shadowUv.y > 0.0 && shadowUv.y < 1.0 &&
+        lightNdc.z > 0.0 && lightNdc.z < 1.0) {
+        float currentDepth = lightNdc.z - frame.shadowParams.x;
+        float sum = 0.0;
+        vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                float closest = texture(shadowMap, shadowUv + vec2(x, y) * texel).r;
+                sum += currentDepth > closest ? 0.0 : 1.0;
+            }
+        }
+        shadow = sum / 9.0;
+    }
+
     int count = int(frame.lightCount.x);
     for (int i = 0; i < count; ++i) {
         vec4 lightPosition = frame.lights[i].position;
@@ -46,6 +65,7 @@ void main() {
         float attenuation = 1.0;
         if (lightPosition.w < 0.5) {
             toLight = normalize(-lightPosition.xyz);
+            attenuation = shadow;
         } else {
             vec3 delta = lightPosition.xyz - vWorldPosition;
             float distanceToLight = length(delta);

@@ -170,10 +170,11 @@ void EngineContext::RenderFrame(VkCommandBuffer commandBuffer, uint32_t imageInd
     scene.ViewCamera.Aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
 
     const Vec4 clearColor{0.055f, 0.062f, 0.078f, 1.0f};
+    Renderer.UpdateFrame(Device, Device.FrameIndex(), scene.ViewCamera, scene);
+    Renderer.RenderShadowMap(commandBuffer, scene);
     BeginSceneRenderPass(commandBuffer, Swapchain.SceneRenderPass(), Swapchain.SceneFramebuffer(imageIndex), extent,
                          clearColor);
 
-    Renderer.UpdateFrame(Device, Device.FrameIndex(), scene.ViewCamera, scene);
     Renderer.RenderScene(commandBuffer, scene, extent, Device.FrameIndex());
     if (Cutscene.Active()) {
         Cutscene.Draw(Sprites, commandBuffer, extent.width, extent.height);

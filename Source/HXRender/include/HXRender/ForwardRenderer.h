@@ -37,6 +37,7 @@ public:
     void SetViewMode(int mode) { m_viewMode = mode; }
     void ClearAssetCaches();
     void UpdateFrame(VulkanContext& context, uint32_t frameIndex, const Camera& camera, const Scene& scene);
+    void RenderShadowMap(VkCommandBuffer commandBuffer, const Scene& scene);
     void RenderScene(VkCommandBuffer commandBuffer, const Scene& scene, VkExtent2D viewport, uint32_t frameIndex);
 
     uint32_t LastDrawCalls() const { return m_lastDrawCalls; }
@@ -62,6 +63,9 @@ private:
     };
     SkeletalRuntime* GetSkeletal(const std::string& assetPath);
     bool BuildTerrainMesh(VulkanContext& context, const Entity& entity, TerrainRuntime& runtime);
+    Mat4 ComputeLightSpace(const Scene& scene) const;
+    bool CreateShadowResources(VulkanContext& context);
+    void DestroyShadowResources();
     VkPipeline GetCustomPipeline(const Scene& scene);
     void DestroyCustomPipelines();
     void DestroyAssetCaches();
@@ -76,6 +80,18 @@ private:
     VkPipeline m_meshPipeline = VK_NULL_HANDLE;
     VkPipeline m_unlitPipeline = VK_NULL_HANDLE;
     int m_viewMode = 0;
+    VkImage m_shadowImage = VK_NULL_HANDLE;
+    VkDeviceMemory m_shadowMemory = VK_NULL_HANDLE;
+    VkImageView m_shadowView = VK_NULL_HANDLE;
+    VkSampler m_shadowSampler = VK_NULL_HANDLE;
+    VkRenderPass m_shadowRenderPass = VK_NULL_HANDLE;
+    VkFramebuffer m_shadowFramebuffer = VK_NULL_HANDLE;
+    VkPipeline m_shadowPipeline = VK_NULL_HANDLE;
+    VkPipelineLayout m_shadowPipelineLayout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout m_shadowSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_shadowDescriptorPool = VK_NULL_HANDLE;
+    VkDescriptorSet m_shadowSet = VK_NULL_HANDLE;
+    Mat4 m_lightSpace = Mat4::Identity();
     VkPipeline m_gridPipeline = VK_NULL_HANDLE;
     std::array<Buffer, 3> m_frameBuffers;
     std::vector<VkDescriptorSet> m_descriptorSets;
