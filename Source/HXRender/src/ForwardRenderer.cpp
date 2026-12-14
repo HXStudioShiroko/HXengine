@@ -50,7 +50,8 @@ struct FrameUniforms {
         Vec4 Color;
         Vec4 Params;
     } Lights[8];
-    Mat4 LightSpace;
+    Mat4 LightSpace[3];
+    Vec4 CascadeSplits;
     Vec4 ShadowParams;
 };
 
@@ -60,7 +61,7 @@ struct PushConstants {
     Vec4 Material;
 };
 
-static_assert(sizeof(FrameUniforms) == 592, "FrameUniforms must match the GLSL std140 layout");
+static_assert(sizeof(FrameUniforms) == 736, "FrameUniforms must match the GLSL std140 layout");
 static_assert(sizeof(PushConstants) == 96, "PushConstants must match the GLSL push constant layout");
 
 } // namespace
@@ -484,7 +485,7 @@ bool ForwardRenderer::CreateShadowResources(VulkanContext& context) {
     imageInfo.imageType = VK_IMAGE_TYPE_2D;
     imageInfo.extent = {kShadowSize, kShadowSize, 1};
     imageInfo.mipLevels = 1;
-    imageInfo.arrayLayers = 1;
+    imageInfo.arrayLayers = 3;
     imageInfo.format = VK_FORMAT_D32_SFLOAT;
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -505,12 +506,21 @@ bool ForwardRenderer::CreateShadowResources(VulkanContext& context) {
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = m_shadowImage;
-    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
     viewInfo.format = VK_FORMAT_D32_SFLOAT;
     viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
     viewInfo.subresourceRange.levelCount = 1;
-    viewInfo.subresourceRange.layerCount = 1;
+    viewInfo.subresourceRange.layerCount = 3;
     if (vkCreateImageView(context.Device, &viewInfo, nullptr, &m_shadowView) != VK_SUCCESS) return false;
+    for (int layer = 0; layer < 3; ++layer) {
+        VkImageViewCreateInfo layerViewInfo = viewInfo;
+        layerViewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        layerViewInfo.subresourceRange.baseArrayLayer = static_cast<uint32_t>(layer);
+        layerViewInfo.subresourceRange.layerCount = 1;
+        if (vkCreateImageView(context.Device, &layerViewInfo, nullptr, &m_shadowLayerViews[layer]) != VK_SUCCESS) {
+            return false;
+        }
+    }
 
     VkSamplerCreateInfo samplerInfo{};
     samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -566,13 +576,16 @@ bool ForwardRenderer::CreateShadowResources(VulkanContext& context) {
     framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
     framebufferInfo.renderPass = m_shadowRenderPass;
     framebufferInfo.attachmentCount = 1;
-    framebufferInfo.pAttachments = &m_shadowView;
     framebufferInfo.width = kShadowSize;
     framebufferInfo.height = kShadowSize;
     framebufferInfo.layers = 1;
-    if (vkCreateFramebuffer(context.Device, &framebufferInfo, nullptr, &m_shadowFramebuffer) != VK_SUCCESS ||
-        m_shadowFramebuffer == VK_NULL_HANDLE) {
-        return false;
+    for (int layer = 0; layer < 3; ++layer) {
+        framebufferInfo.pAttachments = &m_shadowLayerViews[layer];
+        if (vkCreateFramebuffer(context.Device, &framebufferInfo, nullptr, &m_shadowFramebuffers[layer]) !=
+                VK_SUCCESS ||
+            m_shadowFramebuffers[layer] == VK_NULL_HANDLE) {
+            return false;
+        }
     }
 
     VkPushConstantRange pushRange{};
@@ -843,8 +856,13 @@ void ForwardRenderer::UpdateFrame(VulkanContext& context, uint32_t frameIndex, c
         uniforms.Lights[i + 1].Color = Vec4(light.Color, 1.0f);
         uniforms.Lights[i + 1].Params = Vec4{light.Intensity, light.Radius, 0.0f, 0.0f};
     }
-    uniforms.LightSpace = ComputeLightSpace(scene);
-    m_lightSpace = uniforms.LightSpace;
+    uniforms.LightSpace[0] = ComputeLightSpace(scene, 0);
+    uniforms.LightSpace[1] = ComputeLightSpace(scene, 1);
+    uniforms.LightSpace[2] = ComputeLightSpace(scene, 2);
+    m_lightSpaces[0] = uniforms.LightSpace[0];
+    m_lightSpaces[1] = uniforms.LightSpace[1];
+    m_lightSpaces[2] = uniforms.LightSpace[2];
+    uniforms.CascadeSplits = Vec4{m_cascadeSplits[0], m_cascadeSplits[1], m_cascadeSplits[2], 0.0f};
     uniforms.ShadowParams = Vec4{0.0015f, 0.0f, 0.0f, 0.0f};
 
     void* data = m_frameBuffers[frameIndex].Map(context);
@@ -852,9 +870,9 @@ void ForwardRenderer::UpdateFrame(VulkanContext& context, uint32_t frameIndex, c
     m_frameBuffers[frameIndex].Unmap(context);
 }
 
-Mat4 ForwardRenderer::ComputeLightSpace(const Scene& scene) const {
+Mat4 ForwardRenderer::ComputeLightSpace(const Scene& scene, int cascade) const {
     Vec3 center{0.0f, 0.0f, 0.0f};
-    float radius = 12.0f;
+    float radius = 8.0f;
     if (!scene.Entities.empty()) {
         Vec3 min = scene.Entities.front().Position;
         Vec3 max = min;
@@ -871,6 +889,9 @@ Mat4 ForwardRenderer::ComputeLightSpace(const Scene& scene) const {
         center = (min + max) * 0.5f;
         radius = std::max(6.0f, Length(max - min) * 0.55f);
     }
+    const float cascadeScale = cascade == 0 ? 1.0f : (cascade == 1 ? 2.6f : 6.0f);
+    radius *= cascadeScale;
+    center += Normalize(scene.LightDirection) * (radius * 0.05f);
     const Vec3 lightDirection = Normalize(scene.LightDirection);
     const Vec3 eye = center - lightDirection * (radius * 2.2f);
     Vec3 up{0.0f, 1.0f, 0.0f};
@@ -881,52 +902,53 @@ Mat4 ForwardRenderer::ComputeLightSpace(const Scene& scene) const {
 }
 
 void ForwardRenderer::RenderShadowMap(VkCommandBuffer commandBuffer, const Scene& scene) {
-    if (!m_shadowPipeline || !m_shadowFramebuffer || !m_shadowRenderPass) return;
-    m_lightSpace = ComputeLightSpace(scene);
-    VkClearValue clear{};
-    clear.depthStencil = {1.0f, 0};
-    VkRenderPassBeginInfo begin{};
-    begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    begin.renderPass = m_shadowRenderPass;
-    begin.framebuffer = m_shadowFramebuffer;
-    begin.renderArea.extent = {2048, 2048};
-    begin.clearValueCount = 1;
-    begin.pClearValues = &clear;
-    vkCmdBeginRenderPass(commandBuffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
-    VkViewport viewport{0.0f, 0.0f, 2048.0f, 2048.0f, 0.0f, 1.0f};
-    VkRect2D scissor{{0, 0}, {2048, 2048}};
-    vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-    vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
-    const VkDeviceSize offset = 0;
-    int shadowDraws = 0;
-    for (const Entity& entity : scene.Entities) {
-        if (!entity.Visible || entity.Terrain.Enabled) continue;
-        const Mesh* mesh = nullptr;
-        if (!entity.ModelAsset.empty() &&
-            !(entity.ModelAsset.size() > 7 && entity.ModelAsset.substr(entity.ModelAsset.size() - 7) == ".hxskel")) {
-            mesh = GetMesh(entity.ModelAsset);
-        } else if (entity.ModelAsset.empty()) {
-            mesh = &m_cube;
+    if (!m_shadowPipeline || !m_shadowRenderPass) return;
+    for (int cascade = 0; cascade < 3; ++cascade) {
+        if (m_shadowFramebuffers[cascade] == VK_NULL_HANDLE) continue;
+        const Mat4 lightSpace = ComputeLightSpace(scene, cascade);
+        VkClearValue clear{};
+        clear.depthStencil = {1.0f, 0};
+        VkRenderPassBeginInfo begin{};
+        begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        begin.renderPass = m_shadowRenderPass;
+        begin.framebuffer = m_shadowFramebuffers[cascade];
+        begin.renderArea.extent = {2048, 2048};
+        begin.clearValueCount = 1;
+        begin.pClearValues = &clear;
+        vkCmdBeginRenderPass(commandBuffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+        VkViewport viewport{0.0f, 0.0f, 2048.0f, 2048.0f, 0.0f, 1.0f};
+        VkRect2D scissor{{0, 0}, {2048, 2048}};
+        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
+        const VkDeviceSize offset = 0;
+        for (const Entity& entity : scene.Entities) {
+            if (!entity.Visible || entity.Terrain.Enabled) continue;
+            const Mesh* mesh = nullptr;
+            if (!entity.ModelAsset.empty() &&
+                !(entity.ModelAsset.size() > 7 && entity.ModelAsset.substr(entity.ModelAsset.size() - 7) == ".hxskel")) {
+                mesh = GetMesh(entity.ModelAsset);
+            } else if (entity.ModelAsset.empty()) {
+                mesh = &m_cube;
+            }
+            if (!mesh || !mesh->VertexBuffer()) continue;
+            struct ShadowPush {
+                Mat4 LightSpace;
+                Mat4 Model;
+            } push{lightSpace, entity.WorldMatrix()};
+            VkBuffer vertexBuffer = mesh->VertexBuffer();
+            vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
+            vkCmdPushConstants(commandBuffer, m_shadowPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push),
+                               &push);
+            if (mesh->IsIndexed()) {
+                vkCmdBindIndexBuffer(commandBuffer, mesh->IndexBuffer(), 0, VK_INDEX_TYPE_UINT32);
+                vkCmdDrawIndexed(commandBuffer, mesh->IndexCount(), 1, 0, 0, 0);
+            } else {
+                vkCmdDraw(commandBuffer, mesh->VertexCount(), 1, 0, 0);
+            }
         }
-        if (!mesh || !mesh->VertexBuffer()) continue;
-        struct ShadowPush {
-            Mat4 LightSpace;
-            Mat4 Model;
-        } push{m_lightSpace, entity.WorldMatrix()};
-        VkBuffer vertexBuffer = mesh->VertexBuffer();
-        vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
-        vkCmdPushConstants(commandBuffer, m_shadowPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
-        if (mesh->IsIndexed()) {
-            vkCmdBindIndexBuffer(commandBuffer, mesh->IndexBuffer(), 0, VK_INDEX_TYPE_UINT32);
-            vkCmdDrawIndexed(commandBuffer, mesh->IndexCount(), 1, 0, 0, 0);
-        } else {
-            vkCmdDraw(commandBuffer, mesh->VertexCount(), 1, 0, 0);
-        }
-        ++shadowDraws;
+        vkCmdEndRenderPass(commandBuffer);
     }
-    vkCmdEndRenderPass(commandBuffer);
-    (void)shadowDraws;
 }
 
 void ForwardRenderer::DestroyShadowResources() {
@@ -934,9 +956,14 @@ void ForwardRenderer::DestroyShadowResources() {
     if (m_shadowPipeline) vkDestroyPipeline(m_context->Device, m_shadowPipeline, nullptr);
     if (m_shadowPipelineLayout) vkDestroyPipelineLayout(m_context->Device, m_shadowPipelineLayout, nullptr);
     if (m_shadowDescriptorPool) vkDestroyDescriptorPool(m_context->Device, m_shadowDescriptorPool, nullptr);
-    if (m_shadowFramebuffer) vkDestroyFramebuffer(m_context->Device, m_shadowFramebuffer, nullptr);
+    for (VkFramebuffer framebuffer : m_shadowFramebuffers) {
+        if (framebuffer) vkDestroyFramebuffer(m_context->Device, framebuffer, nullptr);
+    }
     if (m_shadowRenderPass) vkDestroyRenderPass(m_context->Device, m_shadowRenderPass, nullptr);
     if (m_shadowSampler) vkDestroySampler(m_context->Device, m_shadowSampler, nullptr);
+    for (VkImageView layerView : m_shadowLayerViews) {
+        if (layerView) vkDestroyImageView(m_context->Device, layerView, nullptr);
+    }
     if (m_shadowView) vkDestroyImageView(m_context->Device, m_shadowView, nullptr);
     if (m_shadowImage) vkDestroyImage(m_context->Device, m_shadowImage, nullptr);
     if (m_shadowMemory) vkFreeMemory(m_context->Device, m_shadowMemory, nullptr);
@@ -944,9 +971,10 @@ void ForwardRenderer::DestroyShadowResources() {
     m_shadowPipeline = VK_NULL_HANDLE;
     m_shadowPipelineLayout = VK_NULL_HANDLE;
     m_shadowDescriptorPool = VK_NULL_HANDLE;
-    m_shadowFramebuffer = VK_NULL_HANDLE;
+    m_shadowFramebuffers = {};
     m_shadowRenderPass = VK_NULL_HANDLE;
     m_shadowSampler = VK_NULL_HANDLE;
+    m_shadowLayerViews = {};
     m_shadowView = VK_NULL_HANDLE;
     m_shadowImage = VK_NULL_HANDLE;
     m_shadowMemory = VK_NULL_HANDLE;

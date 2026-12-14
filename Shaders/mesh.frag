@@ -13,12 +13,13 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     vec4 ambientTime;
     vec4 lightCount;
     Light lights[8];
-    mat4 lightSpace;
+    mat4 lightSpace[3];
+    vec4 cascadeSplits;
     vec4 shadowParams;
 } frame;
 
 layout(set = 1, binding = 0) uniform sampler2D albedo;
-layout(set = 2, binding = 0) uniform sampler2D shadowMap;
+layout(set = 2, binding = 0) uniform sampler2DArray shadowMap;
 
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vWorldPosition;
@@ -45,17 +46,21 @@ void main() {
     vec3 color = base * ambient;
 
     float shadow = 1.0;
-    vec4 lightClip = frame.lightSpace * vec4(vWorldPosition, 1.0);
+    float viewDepth = length(frame.cameraPosition.xyz - vWorldPosition);
+    int cascade = 0;
+    if (viewDepth > frame.cascadeSplits.y) cascade = 2;
+    else if (viewDepth > frame.cascadeSplits.x) cascade = 1;
+    vec4 lightClip = frame.lightSpace[cascade] * vec4(vWorldPosition, 1.0);
     vec3 lightNdc = lightClip.xyz / max(lightClip.w, 0.0001);
     vec2 shadowUv = lightNdc.xy * 0.5 + 0.5;
     if (shadowUv.x > 0.0 && shadowUv.x < 1.0 && shadowUv.y > 0.0 && shadowUv.y < 1.0 &&
         lightNdc.z > 0.0 && lightNdc.z < 1.0) {
         float currentDepth = lightNdc.z - frame.shadowParams.x;
         float sum = 0.0;
-        vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
+        vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0).xy);
         for (int y = -1; y <= 1; ++y) {
             for (int x = -1; x <= 1; ++x) {
-                float closest = texture(shadowMap, shadowUv + vec2(x, y) * texel).r;
+                float closest = texture(shadowMap, vec3(shadowUv + vec2(x, y) * texel, cascade)).r;
                 sum += currentDepth > closest ? 0.0 : 1.0;
             }
         }
