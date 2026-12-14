@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 #include <array>
+#include <memory>
+#include <unordered_map>
 
 struct ImFont;
 
@@ -43,6 +45,12 @@ private:
     void DrawScenes();
     void DrawHierarchy();
     void DrawAssets();
+    struct AssetThumbnail {
+        Texture2D Texture;
+        VkDescriptorSet ImGuiTexture = VK_NULL_HANDLE;
+    };
+    AssetThumbnail* GetAssetThumbnail(const std::string& path);
+    void DestroyAssetThumbnails();
     void DrawInspector();
     void DrawViewport();
     void DrawConsole();
@@ -130,7 +138,6 @@ private:
     bool m_showProjectSettings = false;
     bool m_showShaderEditor = false;
     bool m_showToonPanel = false;
-    bool m_assetGridView = false;
     bool m_showTerrainDialog = false;
     int m_newTerrainResolution = 64;
     float m_newTerrainWidth = 40.0f;
@@ -163,6 +170,8 @@ private:
     int m_newProjectTemplate = 0;
     int m_selectedAsset = -1;
     int m_renameAsset = -1;
+    bool m_assetGridView = false;
+    std::unordered_map<std::string, std::unique_ptr<AssetThumbnail>> m_assetThumbnails;
     char m_assetSearch[128] = {};
     char m_assetRename[192] = {};
     std::vector<int> m_selection;

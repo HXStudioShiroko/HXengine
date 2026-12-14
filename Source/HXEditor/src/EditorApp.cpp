@@ -7,6 +7,7 @@
 #include "HXCore/Process.h"
 #include "HXCore/Process.h"
 #include "HXRHI/Screenshot.h"
+#include "HXRender/Image.h"
 #include "HXRender/RenderUtils.h"
 
 #include "imgui.h"
@@ -844,6 +845,37 @@ void EditorApp::DrawHierarchy() {
     ImGui::End();
 }
 
+EditorApp::AssetThumbnail* EditorApp::GetAssetThumbnail(const std::string& path) {
+    const std::string full = m_project.Resolve(path);
+    auto found = m_assetThumbnails.find(full);
+    if (found != m_assetThumbnails.end()) return found->second.get();
+    std::string lower = full;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower.size() < 4 || lower.substr(lower.size() - 4) != ".bmp") return nullptr;
+    TexturePixels pixels;
+    if (!LoadBmpFile(full, pixels)) return nullptr;
+    auto thumbnail = std::make_unique<AssetThumbnail>();
+    if (!thumbnail->Texture.Create(m_context.Device, pixels)) return nullptr;
+    thumbnail->ImGuiTexture = ImGui_ImplVulkan_AddTexture(thumbnail->Texture.Sampler(), thumbnail->Texture.View(),
+                                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (!thumbnail->ImGuiTexture) {
+        thumbnail->Texture.Destroy(m_context.Device);
+        return nullptr;
+    }
+    AssetThumbnail* result = thumbnail.get();
+    m_assetThumbnails[full] = std::move(thumbnail);
+    return result;
+}
+
+void EditorApp::DestroyAssetThumbnails() {
+    for (auto& pair : m_assetThumbnails) {
+        if (pair.second->ImGuiTexture) ImGui_ImplVulkan_RemoveTexture(pair.second->ImGuiTexture);
+        pair.second->Texture.Destroy(m_context.Device);
+    }
+    m_assetThumbnails.clear();
+}
+
 void EditorApp::DrawAssets() {
     ImGui::Begin("资源");
     if (!m_project.IsLoaded()) {
@@ -868,6 +900,44 @@ void EditorApp::DrawAssets() {
 
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##assetssearch", "搜索资源名称/路径...", m_assetSearch, sizeof(m_assetSearch));
+    ImGui::SameLine();
+    ImGui::Checkbox("Grid 缩略图", &m_assetGridView);
+    if (m_assetGridView) {
+        ImGui::BeginChild("##assetgrid", ImVec2(0, 250), true);
+        const float cell = std::max(96.0f, (ImGui::GetContentRegionAvail().x - 8.0f) / 4.0f);
+        int column = 0;
+        for (int i = 0; i < static_cast<int>(m_assets.Entries().size()); ++i) {
+            const AssetEntry& entry = m_assets.Entries()[i];
+            if (m_assetSearch[0] != 0 && entry.Name.find(m_assetSearch) == std::string::npos &&
+                entry.Path.find(m_assetSearch) == std::string::npos) {
+                continue;
+            }
+            ImGui::PushID(10000 + i);
+            ImGui::BeginGroup();
+            AssetThumbnail* thumbnail = GetAssetThumbnail(entry.Path);
+            if (thumbnail && thumbnail->ImGuiTexture) {
+                ImGui::Image((ImTextureID)(intptr_t)thumbnail->ImGuiTexture, ImVec2(cell, cell * 0.75f));
+                if (ImGui::IsItemClicked()) m_selectedAsset = i;
+            } else {
+                if (ImGui::Button(AssetTypeLabel(entry.Type), ImVec2(cell, cell * 0.75f))) m_selectedAsset = i;
+            }
+            if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+                ImGui::SetDragDropPayload("HX_ASSET", &i, sizeof(i));
+                if (thumbnail && thumbnail->ImGuiTexture) {
+                    ImGui::Image((ImTextureID)(intptr_t)thumbnail->ImGuiTexture, ImVec2(72, 54));
+                }
+                ImGui::Text("%s", entry.Name.c_str());
+                ImGui::EndDragDropSource();
+            }
+            ImGui::TextWrapped("%s", entry.Name.c_str());
+            ImGui::EndGroup();
+            ++column;
+            if (column % 4 != 0) ImGui::SameLine();
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        ImGui::Separator();
+    }
     ImGui::Separator();
     for (int i = 0; i < static_cast<int>(m_assets.Entries().size()); ++i) {
         const AssetEntry& entry = m_assets.Entries()[i];
@@ -4231,6 +4301,7 @@ void EditorApp::Shutdown() {
             texture = VK_NULL_HANDLE;
         }
     }
+    DestroyAssetThumbnails();
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
