@@ -2718,18 +2718,15 @@ void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
     }
     if (m_quadView) {
         const Vec3 center = m_editorCamera.LookTarget();
-        const Vec3 eyes[3] = {
-            {center.x, center.y, center.z + 18.0f},
-            {center.x - 18.0f, center.y, center.z},
-            {center.x, center.y + 18.0f, center.z},
-        };
         for (size_t i = 0; i < m_sideTargets.size(); ++i) {
             OffscreenTarget& sideTarget = m_sideTargets[i];
             if (!sideTarget.IsValid()) continue;
             Camera sideCamera = m_editorCamera;
-            sideCamera.Free = true;
-            sideCamera.FreeEye = eyes[i];
-            sideCamera.FreeTarget = center;
+            sideCamera.Free = false;
+            sideCamera.Target = center;
+            sideCamera.Distance = 12.0f;
+            sideCamera.YawDegrees = (i == 1) ? 90.0f : 0.0f;
+            sideCamera.PitchDegrees = (i == 2) ? 89.0f : 0.0f;
             sideCamera.Aspect = static_cast<float>(sideTarget.Extent().width) /
                                 static_cast<float>(sideTarget.Extent().height);
             scene.ViewCamera = sideCamera;
