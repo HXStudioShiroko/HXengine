@@ -12,7 +12,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 13;
+constexpr uint32_t kSceneVersion = 14;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -330,7 +330,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 13)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 14)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -381,6 +381,17 @@ bool SceneManager::LoadFromFile(const std::string& path) {
         if (version >= 12) {
             if (!reader.ReadString(scene.CustomShaderSpv)) return false;
             if (!reader.ReadString(scene.CustomShaderSource)) return false;
+        }
+        if (version >= 14) {
+            uint32_t lightCount = 0;
+            if (!reader.Read(lightCount) || lightCount > 32) return false;
+            scene.PointLights.resize(lightCount);
+            for (PointLight& light : scene.PointLights) {
+                if (!reader.ReadVec3(light.Position)) return false;
+                if (!reader.ReadVec3(light.Color)) return false;
+                if (!reader.Read(light.Intensity)) return false;
+                if (!reader.Read(light.Radius)) return false;
+            }
         }
 
         if (version >= 3) {
@@ -571,6 +582,13 @@ bool SceneManager::SaveToFile(const std::string& path) const {
         WriteValue(data, scene.CameraRadius);
         WriteString(data, scene.CustomShaderSpv);
         WriteString(data, scene.CustomShaderSource);
+        WriteValue(data, static_cast<uint32_t>(scene.PointLights.size()));
+        for (const PointLight& light : scene.PointLights) {
+            WriteVec3(data, light.Position);
+            WriteVec3(data, light.Color);
+            WriteValue(data, light.Intensity);
+            WriteValue(data, light.Radius);
+        }
         WriteValue(data, static_cast<uint32_t>(scene.Cutscenes.size()));
         for (const Cutscene& cutscene : scene.Cutscenes) WriteCutscene(data, cutscene);
         WriteString(data, scene.OpenCutscene);

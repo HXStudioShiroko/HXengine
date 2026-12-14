@@ -1857,6 +1857,30 @@ void EditorApp::DrawInspector() {
     if (ImGui::DragFloat3("光照方向", &scene.LightDirection.x, 0.02f, -1.0f, 1.0f)) m_sceneDirty = true;
     if (ImGui::SliderFloat("环境光", &scene.Ambient, 0.0f, 1.0f)) m_sceneDirty = true;
     if (ImGui::SliderFloat("网格透明度", &scene.GridAlpha, 0.0f, 1.0f)) m_sceneDirty = true;
+    if (ImGui::Button("+ 点光源")) {
+        PushUndo();
+        scene.PointLights.push_back(PointLight{});
+        m_sceneDirty = true;
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("方向光由“光照方向”控制；最多 7 个点光源");
+    for (int lightIndex = 0; lightIndex < static_cast<int>(scene.PointLights.size()); ++lightIndex) {
+        ImGui::PushID(lightIndex);
+        PointLight& pointLight = scene.PointLights[static_cast<size_t>(lightIndex)];
+        ImGui::SeparatorText(("点光源 " + std::to_string(lightIndex + 1)).c_str());
+        if (ImGui::DragFloat3("位置", &pointLight.Position.x, 0.05f)) m_sceneDirty = true;
+        if (ImGui::ColorEdit3("颜色", &pointLight.Color.x)) m_sceneDirty = true;
+        if (ImGui::DragFloat("强度", &pointLight.Intensity, 0.02f, 0.0f, 20.0f)) m_sceneDirty = true;
+        if (ImGui::DragFloat("半径", &pointLight.Radius, 0.1f, 0.1f, 200.0f)) m_sceneDirty = true;
+        if (ImGui::Button("删除点光源")) {
+            PushUndo();
+            scene.PointLights.erase(scene.PointLights.begin() + lightIndex);
+            m_sceneDirty = true;
+            ImGui::PopID();
+            break;
+        }
+        ImGui::PopID();
+    }
 
     ImGui::SeparatorText("场景类型");
     bool is2D = scene.Is2D;

@@ -44,6 +44,14 @@ struct FrameUniforms {
     Vec4 LightDirection;
     Vec4 CameraPosition;
     Vec4 AmbientTime;
+    Vec4 LightCount;
+    struct GpuLight {
+        Vec4 Position;
+        Vec4 Color;
+        Vec4 Params;
+    } Lights[8];
+    Mat4 LightSpace;
+    Vec4 ShadowParams;
 };
 
 struct PushConstants {
@@ -51,7 +59,7 @@ struct PushConstants {
     Vec4 Color;
 };
 
-static_assert(sizeof(FrameUniforms) == 112, "FrameUniforms must match the GLSL std140 layout");
+static_assert(sizeof(FrameUniforms) == 592, "FrameUniforms must match the GLSL std140 layout");
 static_assert(sizeof(PushConstants) == 80, "PushConstants must match the GLSL push constant layout");
 
 } // namespace
@@ -594,6 +602,18 @@ void ForwardRenderer::UpdateFrame(VulkanContext& context, uint32_t frameIndex, c
     static const auto start = std::chrono::steady_clock::now();
     const float time = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
     uniforms.AmbientTime = Vec4{scene.Ambient, scene.Ambient * 0.9f, scene.Ambient * 1.1f, time};
+    uniforms.LightCount = Vec4{1.0f + static_cast<float>(std::min<size_t>(7, scene.PointLights.size())), 0.0f, 0.0f, 0.0f};
+    uniforms.Lights[0].Position = Vec4(Normalize(scene.LightDirection), 0.0f);
+    uniforms.Lights[0].Color = Vec4{1.0f, 1.0f, 1.0f, 1.0f};
+    uniforms.Lights[0].Params = Vec4{1.0f, 0.0f, 0.0f, 0.0f};
+    for (size_t i = 0; i < std::min<size_t>(7, scene.PointLights.size()); ++i) {
+        const PointLight& light = scene.PointLights[i];
+        uniforms.Lights[i + 1].Position = Vec4(light.Position, 1.0f);
+        uniforms.Lights[i + 1].Color = Vec4(light.Color, 1.0f);
+        uniforms.Lights[i + 1].Params = Vec4{light.Intensity, light.Radius, 0.0f, 0.0f};
+    }
+    uniforms.LightSpace = Mat4::Identity();
+    uniforms.ShadowParams = Vec4{0.0015f, 0.0f, 0.0f, 0.0f};
 
     void* data = m_frameBuffers[frameIndex].Map(context);
     std::memcpy(data, &uniforms, sizeof(uniforms));

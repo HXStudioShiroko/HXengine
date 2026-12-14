@@ -53,6 +53,13 @@ struct VideoSettings {
     bool Visible = false;
 };
 
+struct PointLight {
+    Vec3 Position{0.0f, 2.0f, 0.0f};
+    Vec3 Color{1.0f, 1.0f, 1.0f};
+    float Intensity = 1.0f;
+    float Radius = 10.0f;
+};
+
 // Editor/runtime heightmap terrain. Heights are normalized (-1..1) and are
 // multiplied by HeightScale when the render mesh is built.
 struct TerrainData {
@@ -145,6 +152,7 @@ public:
     float Ambient = 0.22f;
     float GridHeight = -1.0f;
     float GridAlpha = 0.55f;
+    std::vector<PointLight> PointLights;
 
     bool CameraControlled = false;
     float CameraMoveSpeed = 4.0f;

@@ -1,10 +1,20 @@
 #version 450
 
+struct Light {
+    vec4 position;
+    vec4 color;
+    vec4 params;
+};
+
 layout(set = 0, binding = 0) uniform FrameUniforms {
     mat4 viewProjection;
     vec4 lightDirection;
     vec4 cameraPosition;
     vec4 ambientTime;
+    vec4 lightCount;
+    Light lights[8];
+    mat4 lightSpace;
+    vec4 shadowParams;
 } frame;
 
 layout(set = 1, binding = 0) uniform sampler2D albedo;
@@ -22,13 +32,31 @@ vec3 ACESFilm(vec3 x) {
 
 void main() {
     vec3 normal = normalize(vNormal);
-    vec3 light = normalize(-frame.lightDirection.xyz);
-    float direct = max(dot(normal, light), 0.0);
-
-    float ambient = frame.ambientTime.x + 0.16 * max(normal.y, 0.0);
     vec4 texel = texture(albedo, vUV);
     vec3 base = vColor.rgb * texel.rgb;
-    vec3 color = base * (ambient + 0.78 * direct);
+    float ambient = frame.ambientTime.x + 0.16 * max(normal.y, 0.0);
+    vec3 color = base * ambient;
+
+    int count = int(frame.lightCount.x);
+    for (int i = 0; i < count; ++i) {
+        vec4 lightPosition = frame.lights[i].position;
+        vec4 lightColor = frame.lights[i].color;
+        vec4 lightParams = frame.lights[i].params;
+        vec3 toLight;
+        float attenuation = 1.0;
+        if (lightPosition.w < 0.5) {
+            toLight = normalize(-lightPosition.xyz);
+        } else {
+            vec3 delta = lightPosition.xyz - vWorldPosition;
+            float distanceToLight = length(delta);
+            toLight = normalize(delta);
+            float range = max(lightParams.y, 0.001);
+            attenuation = clamp(1.0 - distanceToLight / range, 0.0, 1.0);
+            attenuation *= attenuation;
+        }
+        float ndl = max(dot(normal, toLight), 0.0);
+        color += base * lightColor.rgb * lightParams.x * attenuation * ndl;
+    }
 
     vec3 viewDirection = normalize(frame.cameraPosition.xyz - vWorldPosition);
     float rim = pow(1.0 - max(dot(normal, viewDirection), 0.0), 3.0) * 0.12;
