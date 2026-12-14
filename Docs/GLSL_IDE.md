@@ -67,7 +67,7 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     vec4 ambientTime; // rgb=ambient, w=time
 } frame;
 
-layout(set = 1, binding = 0) uniform sampler2D albedo;
+layout(set = 1, binding = 0) uniform sampler2D albedo;\nlayout(set = 2, binding = 0) uniform sampler2D shadowMap;
 
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vWorldPosition;
@@ -92,7 +92,7 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     vec4 cameraPosition;
     vec4 ambientTime; // rgb=ambient, w=time
 } frame;
-layout(set = 1, binding = 0) uniform sampler2D albedo;
+layout(set = 1, binding = 0) uniform sampler2D albedo;\nlayout(set = 2, binding = 0) uniform sampler2D shadowMap;
 
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vWorldPosition;
