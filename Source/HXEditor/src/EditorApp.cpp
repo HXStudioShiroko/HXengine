@@ -310,6 +310,15 @@ bool EditorApp::Init(Window* window, const EngineConfig& config) {
     m_viewportHeight = m_viewport.Extent().height;
     m_viewportTexture = ImGui_ImplVulkan_AddTexture(m_viewport.Sampler(), m_viewport.ColorView(),
                                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (!m_postTarget.Init(m_context.Device, m_viewportWidth, m_viewportHeight, m_context.Swapchain.ColorFormat(),
+                           m_context.Swapchain.DepthFormat()) ||
+        !m_postProcess.Init(m_context.Device, m_postTarget.RenderPass(), m_context.Swapchain.ColorFormat())) {
+        HX_LOG_WARN("编辑视口后处理初始化失败，将直接显示原始画面");
+        m_postEnabled = false;
+    } else {
+        m_postTexture = ImGui_ImplVulkan_AddTexture(m_postTarget.Sampler(), m_postTarget.ColorView(),
+                                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
 
     m_captureFrame = m_config.MaxFrames > 0 ? m_config.MaxFrames - 1 : -1;
     m_timer.Reset();
@@ -2072,6 +2081,8 @@ void EditorApp::DrawViewport() {
     ImGui::SameLine();
     ImGui::Checkbox("吸附", &m_snapEnabled);
     ImGui::SameLine();
+    ImGui::Checkbox("Post FX", &m_postEnabled);
+    ImGui::SameLine();
     if (ImGui::Button(m_context.Scenes.Current().Is2D ? "切到 3D" : "切到 2D")) {
         m_context.Scenes.Current().Set2DMode(!m_context.Scenes.Current().Is2D);
         m_sceneDirty = true;
@@ -2102,7 +2113,10 @@ void EditorApp::DrawViewport() {
 
     if (m_viewportTexture && m_viewport.IsValid()) {
         const ImVec2 imagePosition = ImGui::GetCursorScreenPos();
-        ImGui::Image((ImTextureID)(intptr_t)m_viewportTexture,
+        const ImTextureID displayTexture = (m_postEnabled && m_postTexture != VK_NULL_HANDLE)
+                                               ? (ImTextureID)(intptr_t)m_postTexture
+                                               : (ImTextureID)(intptr_t)m_viewportTexture;
+        ImGui::Image(displayTexture,
                      ImVec2(static_cast<float>(m_viewportWidth), static_cast<float>(m_viewportHeight)));
         const bool hovered = ImGui::IsItemHovered();
         if (ImGui::BeginDragDropTarget()) {
@@ -2604,6 +2618,10 @@ void EditorApp::RecreateViewport(uint32_t width, uint32_t height) {
         ImGui_ImplVulkan_RemoveTexture(m_viewportTexture);
         m_viewportTexture = VK_NULL_HANDLE;
     }
+    if (m_postTexture) {
+        ImGui_ImplVulkan_RemoveTexture(m_postTexture);
+        m_postTexture = VK_NULL_HANDLE;
+    }
 
     bool resized = false;
     if (!m_viewport.IsValid()) {
@@ -2621,6 +2639,14 @@ void EditorApp::RecreateViewport(uint32_t width, uint32_t height) {
     m_viewportHeight = m_viewport.Extent().height;
     m_viewportTexture = ImGui_ImplVulkan_AddTexture(m_viewport.Sampler(), m_viewport.ColorView(),
                                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (m_postEnabled && m_postTarget.IsValid()) {
+        if (m_postTarget.Resize(m_context.Device, m_viewportWidth, m_viewportHeight)) {
+            m_postTexture = ImGui_ImplVulkan_AddTexture(m_postTarget.Sampler(), m_postTarget.ColorView(),
+                                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        } else {
+            m_postEnabled = false;
+        }
+    }
 }
 
 void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
@@ -2637,6 +2663,12 @@ void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
     BeginSceneRenderPass(commandBuffer, m_viewport.RenderPass(), m_viewport.Framebuffer(), extent, clearColor);
     m_context.Renderer.RenderScene(commandBuffer, scene, extent, m_context.Device.FrameIndex());
     vkCmdEndRenderPass(commandBuffer);
+    if (m_postEnabled && m_postTarget.IsValid() && m_postTexture != VK_NULL_HANDLE) {
+        BeginSceneRenderPass(commandBuffer, m_postTarget.RenderPass(), m_postTarget.Framebuffer(), extent, clearColor);
+        m_postProcess.Render(commandBuffer, m_viewport.ColorView(), m_viewport.Sampler(), extent,
+                             static_cast<float>(m_frames) * 0.016f, true);
+        vkCmdEndRenderPass(commandBuffer);
+    }
 }
 
 void EditorApp::HandleWindowResize() {
@@ -2960,8 +2992,17 @@ void EditorApp::CreateProject(const std::string& root, const std::string& name, 
         scene.Entities[model].Scale = {0.6f, 1.8f, 0.6f};
         scene.Entities[model].Color = {0.95f, 0.72f, 0.78f, 1.0f};
         scene.Entities[model].AutoRotate = true;
+        scene.Entities[model].Toon = true;
+        scene.Entities[model].ToonThreshold = 0.55f;
+        scene.Entities[model].Roughness = 0.7f;
         scene.LightDirection = {-0.3f, -1.0f, -0.6f};
         scene.Ambient = 0.35f;
+        PointLight rim;
+        rim.Position = {1.8f, 2.5f, 1.5f};
+        rim.Color = {1.0f, 0.72f, 0.82f};
+        rim.Intensity = 2.0f;
+        rim.Radius = 8.0f;
+        scene.PointLights.push_back(rim);
         m_selected = model;
     } else {
         scene.Name = "3D 空白场景";
@@ -4042,6 +4083,10 @@ void EditorApp::Shutdown() {
         ImGui_ImplVulkan_RemoveTexture(m_viewportTexture);
         m_viewportTexture = VK_NULL_HANDLE;
     }
+    if (m_postTexture) {
+        ImGui_ImplVulkan_RemoveTexture(m_postTexture);
+        m_postTexture = VK_NULL_HANDLE;
+    }
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
@@ -4052,6 +4097,8 @@ void EditorApp::Shutdown() {
     }
 
     m_screenshotBuffer.Destroy(m_context.Device);
+    m_postProcess.Shutdown();
+    m_postTarget.Shutdown();
     m_viewport.Shutdown();
     m_context.Shutdown();
     m_window->SetMessageHook(nullptr);

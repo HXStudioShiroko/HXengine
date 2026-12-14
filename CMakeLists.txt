@@ -225,6 +225,7 @@ add_library(HXRender STATIC
     Source/HXRender/src/Scene.cpp
     Source/HXRender/src/SceneManager.cpp
     Source/HXRender/src/ForwardRenderer.cpp
+    Source/HXRender/src/PostProcess.cpp
     Source/HXRender/src/SpineRenderer.cpp
     Source/HXRender/src/SpineInstance.cpp
     Source/HXRender/src/SpriteRenderer.cpp)
