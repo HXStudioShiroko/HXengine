@@ -7,11 +7,13 @@
 #include "HXEditor/SkeletalImporter.h"
 #include "HXRHI/Buffer.h"
 #include "HXRHI/OffscreenTarget.h"
+#include "HXRender/PostProcess.h"
 #include "HXRuntime/EngineContext.h"
 #include "TextEditor.h"
 
 #include <string>
 #include <vector>
+#include <array>
 
 struct ImFont;
 
@@ -67,6 +69,7 @@ private:
 
     void RecreateViewport(uint32_t width, uint32_t height);
     void RenderSceneToViewport(VkCommandBuffer commandBuffer);
+    void DrawQuadViews();
     void HandleWindowResize();
 
     void SaveScenes();
@@ -166,8 +169,15 @@ private:
     float m_animationTime = 0.0f;
 
     OffscreenTarget m_viewport;
+    OffscreenTarget m_postTarget;
+    std::array<OffscreenTarget, 3> m_sideTargets;
+    std::array<VkDescriptorSet, 3> m_sideTextures{};
+    bool m_quadView = false;
+    PostProcess m_postProcess;
+    bool m_postEnabled = true;
     VkDescriptorPool m_imguiPool = VK_NULL_HANDLE;
     VkDescriptorSet m_viewportTexture = VK_NULL_HANDLE;
+    VkDescriptorSet m_postTexture = VK_NULL_HANDLE;
     ImFont* m_font = nullptr;
 
     std::string m_iniPath;

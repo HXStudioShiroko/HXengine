@@ -299,6 +299,7 @@ bool EditorApp::Init(Window* window, const EngineConfig& config) {
     if (!InitImGui()) return false;
     if (std::getenv("HX_SHADER_IDE")) m_showShaderEditor = true;
     if (const char* viewMode = std::getenv("HX_VIEW_MODE")) m_viewMode = std::atoi(viewMode);
+    if (std::getenv("HX_QUAD")) m_quadView = true;
 
     m_context.Device.WaitIdle();
     if (!m_viewport.Init(m_context.Device, 1280, 720, m_context.Swapchain.ColorFormat(),
@@ -318,6 +319,14 @@ bool EditorApp::Init(Window* window, const EngineConfig& config) {
     } else {
         m_postTexture = ImGui_ImplVulkan_AddTexture(m_postTarget.Sampler(), m_postTarget.ColorView(),
                                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    for (size_t i = 0; i < m_sideTargets.size(); ++i) {
+        if (m_sideTargets[i].Init(m_context.Device, m_viewportWidth, m_viewportHeight,
+                                  m_context.Swapchain.ColorFormat(), m_context.Swapchain.DepthFormat())) {
+            m_sideTextures[i] = ImGui_ImplVulkan_AddTexture(m_sideTargets[i].Sampler(),
+                                                            m_sideTargets[i].ColorView(),
+                                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
     }
 
     m_captureFrame = m_config.MaxFrames > 0 ? m_config.MaxFrames - 1 : -1;
@@ -2083,6 +2092,8 @@ void EditorApp::DrawViewport() {
     ImGui::SameLine();
     ImGui::Checkbox("Post FX", &m_postEnabled);
     ImGui::SameLine();
+    ImGui::Checkbox("四视口", &m_quadView);
+    ImGui::SameLine();
     if (ImGui::Button(m_context.Scenes.Current().Is2D ? "切到 3D" : "切到 2D")) {
         m_context.Scenes.Current().Set2DMode(!m_context.Scenes.Current().Is2D);
         m_sceneDirty = true;
@@ -2227,6 +2238,30 @@ void EditorApp::DrawViewport() {
         }
     } else {
         ImGui::TextDisabled("视口不可用");
+    }
+    ImGui::End();
+}
+
+void EditorApp::DrawQuadViews() {
+    if (!m_quadView) return;
+    ImGui::SetNextWindowSize(ImVec2(760.0f, 520.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("多视口 - 顶/前/左")) {
+        ImGui::End();
+        return;
+    }
+    const char* labels[3] = {"前视 Front", "左视 Left", "顶视 Top"};
+    const float width = (ImGui::GetContentRegionAvail().x - 8.0f) * 0.5f;
+    const float height = width * 0.5625f;
+    for (int i = 0; i < 3; ++i) {
+        if (i % 2 != 0) ImGui::SameLine();
+        ImGui::BeginGroup();
+        ImGui::TextDisabled("%s", labels[i]);
+        if (m_sideTextures[i] != VK_NULL_HANDLE) {
+            ImGui::Image((ImTextureID)(intptr_t)m_sideTextures[i], ImVec2(width, height));
+        } else {
+            ImGui::Dummy(ImVec2(width, height));
+        }
+        ImGui::EndGroup();
     }
     ImGui::End();
 }
@@ -2647,6 +2682,18 @@ void EditorApp::RecreateViewport(uint32_t width, uint32_t height) {
             m_postEnabled = false;
         }
     }
+    for (size_t i = 0; i < m_sideTargets.size(); ++i) {
+        if (m_sideTextures[i]) {
+            ImGui_ImplVulkan_RemoveTexture(m_sideTextures[i]);
+            m_sideTextures[i] = VK_NULL_HANDLE;
+        }
+        if (m_sideTargets[i].IsValid() &&
+            m_sideTargets[i].Resize(m_context.Device, m_viewportWidth, m_viewportHeight)) {
+            m_sideTextures[i] = ImGui_ImplVulkan_AddTexture(m_sideTargets[i].Sampler(),
+                                                            m_sideTargets[i].ColorView(),
+                                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+    }
 }
 
 void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
@@ -2668,6 +2715,32 @@ void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
         m_postProcess.Render(commandBuffer, m_viewport.ColorView(), m_viewport.Sampler(), extent,
                              static_cast<float>(m_frames) * 0.016f, true);
         vkCmdEndRenderPass(commandBuffer);
+    }
+    if (m_quadView) {
+        const Vec3 center = m_editorCamera.LookTarget();
+        const Vec3 eyes[3] = {
+            {center.x, center.y, center.z + 18.0f},
+            {center.x - 18.0f, center.y, center.z},
+            {center.x, center.y + 18.0f, center.z},
+        };
+        for (size_t i = 0; i < m_sideTargets.size(); ++i) {
+            OffscreenTarget& sideTarget = m_sideTargets[i];
+            if (!sideTarget.IsValid()) continue;
+            Camera sideCamera = m_editorCamera;
+            sideCamera.Free = true;
+            sideCamera.FreeEye = eyes[i];
+            sideCamera.FreeTarget = center;
+            sideCamera.Aspect = static_cast<float>(sideTarget.Extent().width) /
+                                static_cast<float>(sideTarget.Extent().height);
+            scene.ViewCamera = sideCamera;
+            m_context.Renderer.UpdateFrame(m_context.Device, m_context.Device.FrameIndex(), sideCamera, scene);
+            m_context.Renderer.RenderShadowMap(commandBuffer, scene);
+            BeginSceneRenderPass(commandBuffer, sideTarget.RenderPass(), sideTarget.Framebuffer(),
+                                 sideTarget.Extent(), clearColor);
+            m_context.Renderer.RenderScene(commandBuffer, scene, sideTarget.Extent(),
+                                           m_context.Device.FrameIndex());
+            vkCmdEndRenderPass(commandBuffer);
+        }
     }
 }
 
@@ -4000,6 +4073,7 @@ void EditorApp::Frame() {
     DrawAssets();
     DrawInspector();
     DrawViewport();
+    DrawQuadViews();
     DrawConsole();
     if (m_showStats) DrawStats();
     DrawCutsceneEditor();
@@ -4087,6 +4161,12 @@ void EditorApp::Shutdown() {
         ImGui_ImplVulkan_RemoveTexture(m_postTexture);
         m_postTexture = VK_NULL_HANDLE;
     }
+    for (VkDescriptorSet& texture : m_sideTextures) {
+        if (texture) {
+            ImGui_ImplVulkan_RemoveTexture(texture);
+            texture = VK_NULL_HANDLE;
+        }
+    }
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
@@ -4099,6 +4179,7 @@ void EditorApp::Shutdown() {
     m_screenshotBuffer.Destroy(m_context.Device);
     m_postProcess.Shutdown();
     m_postTarget.Shutdown();
+    for (OffscreenTarget& target : m_sideTargets) target.Shutdown();
     m_viewport.Shutdown();
     m_context.Shutdown();
     m_window->SetMessageHook(nullptr);

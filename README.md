@@ -487,7 +487,7 @@ layout(location = 0) out vec4 outColor;
 - **拖拽生成**：把资源拖到视口，自动加入当前场景
 - **控制台**：普通/警告/错误分色，级别过滤、关键字过滤；双击日志自动在资源面板定位资源
 - **布局保存**：ImGui dock 布局写入 `Config/editor_layout.ini`，下次启动恢复
-- **新建项目模板**：3D 空白 / 2D 平台跳跃 / MMD 展示\n- **视口预览**：着色（Shaded）/ 纯色（Unlit），可快速检查贴图与顶点色\n- **2D 精灵批处理**：SpriteRenderer 按连续纹理合并 Draw Call，预乘 Alpha 避免描边黑边\n- **2D 后处理**：Chromatic Aberration / 伪 Bloom / Vignette，可一键关闭\n- **父子层级**：层级拖拽建立 Parent，缓存世界矩阵，渲染使用世界矩阵\n- **Global UBO 扩展**：ambientTime.rgb=环境光，w=运行时间\n- **视口飞行**：右键 + WASD/QE，速度随距离自适应；Shift 加速、Alt 减速\n- **F 聚焦**：平滑插值到选中对象；Alt+左键环绕、Alt+中键平移\n- **Gizmo**：X 切换 Global/Local；Ctrl 吸附 0.5 格 / 15°\n- **2D/3D**：视口工具栏一键切换正交/透视
+- **新建项目模板**：3D 空白 / 2D 平台跳跃 / MMD 展示\n- **视口预览**：着色（Shaded）/ 纯色（Unlit），可快速检查贴图与顶点色\n- **2D 精灵批处理**：SpriteRenderer 按连续纹理合并 Draw Call，预乘 Alpha 避免描边黑边\n- **2D 后处理**：Chromatic Aberration / 伪 Bloom / Vignette，可一键关闭\n- **四视口**：主透视 + 前/左/顶辅助视口\n- **父子层级**：层级拖拽建立 Parent，缓存世界矩阵，渲染使用世界矩阵\n- **Global UBO 扩展**：ambientTime.rgb=环境光，w=运行时间\n- **视口飞行**：右键 + WASD/QE，速度随距离自适应；Shift 加速、Alt 减速\n- **F 聚焦**：平滑插值到选中对象；Alt+左键环绕、Alt+中键平移\n- **Gizmo**：X 切换 Global/Local；Ctrl 吸附 0.5 格 / 15°\n- **2D/3D**：视口工具栏一键切换正交/透视
 
 ### 6.9.2 稳定性与场景格式\n\n- `.hxscene` 当前格式版本 **16**，旧版本缺失字段自动补默认值\n- 场景实体新增 `Visible / InputEnabled / Parent` 字段\n- 多光源：方向光 + 点光源（最多 8 光源）\n- 方向光 Shadow Map + 3×3 PCF\n- 实体材质：Metallic / Roughness / Toon / ToonThreshold\n- 未处理异常写入 `Crash.log`，包含异常地址和 32 层调用栈\n- `CloseAssimp` 已改为 `FreeLibrary`，不再递归\n\n### 6.10 实时控制台
 
