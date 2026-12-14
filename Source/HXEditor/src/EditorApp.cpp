@@ -753,7 +753,24 @@ void EditorApp::DrawHierarchy() {
         } else {
             std::snprintf(label, sizeof(label), "方块  %s", entity.Name.c_str());
         }
-        if (ImGui::Selectable(label, i == m_selected)) m_selected = i;
+        if (ImGui::Selectable(label, i == m_selected)) {
+            const bool ctrl = ImGui::GetIO().KeyCtrl;
+            if (ctrl) {
+                auto found = std::find(m_selection.begin(), m_selection.end(), i);
+                if (found != m_selection.end()) {
+                    m_selection.erase(found);
+                    if (m_selected == i) m_selected = m_selection.empty() ? -1 : m_selection.back();
+                } else {
+                    m_selection.push_back(i);
+                    m_selected = i;
+                }
+            } else {
+                m_selection.clear();
+                m_selection.push_back(i);
+                m_selected = i;
+            }
+            m_shaderEditorInitialized = false;
+        }
         ImGui::PopID();
     }
     if (scene.Entities.empty()) {
@@ -785,16 +802,87 @@ void EditorApp::DrawAssets() {
     if (ImGui::Button("导入 2D 动画")) ImportAsset(3);
     ImGui::TextDisabled("图片/GIF 可加入场景；Spine/MOC3 先导入为背景/按钮预览资产");
 
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##assetssearch", "搜索资源名称/路径...", m_assetSearch, sizeof(m_assetSearch));
     ImGui::Separator();
     for (int i = 0; i < static_cast<int>(m_assets.Entries().size()); ++i) {
         const AssetEntry& entry = m_assets.Entries()[i];
+        if (m_assetSearch[0] != 0 && entry.Name.find(m_assetSearch) == std::string::npos &&
+            entry.Path.find(m_assetSearch) == std::string::npos) {
+            continue;
+        }
         ImGui::PushID(i);
         char label[320] = {};
         std::snprintf(label, sizeof(label), "[%s] %s", AssetTypeLabel(entry.Type), entry.Name.c_str());
         if (ImGui::Selectable(label, m_selectedAsset == i)) m_selectedAsset = i;
+        if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+            ImGui::SetDragDropPayload("HX_ASSET", &i, sizeof(i));
+            ImGui::Text("拖到视口加入场景：[%s] %s", AssetTypeLabel(entry.Type), entry.Name.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginPopupContextItem("##asset_context")) {
+            if (ImGui::MenuItem("在资源管理器中打开")) {
+                const std::string full = m_project.Resolve(entry.Path);
+                const std::string args = "/select,\"" + full + "\"";
+                ShellExecuteA(nullptr, "open", "explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+            }
+            if (ImGui::MenuItem("复制路径")) {
+                ImGui::SetClipboardText(m_project.Resolve(entry.Path).c_str());
+                m_assetMessage = "已复制路径";
+            }
+            if (ImGui::MenuItem("重命名...")) {
+                m_renameAsset = i;
+                std::snprintf(m_assetRename, sizeof(m_assetRename), "%s", entry.Name.c_str());
+            }
+            if (ImGui::MenuItem("加入当前场景")) AddAssetToScene(i);
+            ImGui::Separator();
+            if (ImGui::MenuItem("删除文件并从清单移除")) {
+                std::error_code ec;
+                std::filesystem::remove(m_project.Resolve(entry.Path), ec);
+                m_assets.Remove(entry.Path);
+                m_context.Assets = m_assets;
+                m_context.Assets.Save();
+                m_selectedAsset = -1;
+                m_assetMessage = ec ? "文件删除失败，但已从清单移除" : "已删除资源";
+            }
+            ImGui::EndPopup();
+        }
         ImGui::PopID();
     }
+    if (m_assetSearch[0] != 0) ImGui::TextDisabled("搜索：%s", m_assetSearch);
     if (m_assets.Entries().empty()) ImGui::TextDisabled("资源为空，点击上方按钮导入");
+
+    if (m_renameAsset >= 0 && !ImGui::IsPopupOpen("重命名资源")) ImGui::OpenPopup("重命名资源");
+    if (ImGui::BeginPopupModal("重命名资源", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::InputText("名称", m_assetRename, sizeof(m_assetRename));
+        if (ImGui::Button("确定")) {
+            if (m_renameAsset >= 0 && m_renameAsset < static_cast<int>(m_assets.Entries().size())) {
+                AssetEntry& renamed = m_assets.Entries()[m_renameAsset];
+                const std::string oldPath = renamed.Path;
+                const std::filesystem::path oldFull = m_project.Resolve(oldPath);
+                std::filesystem::path newFull = oldFull.parent_path() / m_assetRename;
+                std::error_code ec;
+                std::filesystem::rename(oldFull, newFull, ec);
+                if (!ec) {
+                    renamed.Name = m_assetRename;
+                    renamed.Path = m_project.Relative(newFull.string());
+                    m_context.Assets = m_assets;
+                    m_context.Assets.Save();
+                    m_assetMessage = "已重命名资源";
+                } else {
+                    m_assetMessage = "重命名失败（文件可能已存在）";
+                }
+            }
+            m_renameAsset = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("取消")) {
+            m_renameAsset = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
 
     if (m_selectedAsset >= 0 && m_selectedAsset < static_cast<int>(m_assets.Entries().size())) {
         AssetEntry& entry = m_assets.Entries()[m_selectedAsset];
@@ -1382,8 +1470,10 @@ void EditorApp::DrawProjectPicker() {
             if (!folder.empty()) std::snprintf(m_newProjectRoot, sizeof(m_newProjectRoot), "%s", folder.c_str());
         }
         ImGui::InputText("项目名称", m_newProjectName, sizeof(m_newProjectName));
+        ImGui::Combo("项目模板", &m_newProjectTemplate,
+                     "3D 空白场景\0 2D 平台跳跃模板\0 MMD 展示模板\0");
         if (ImGui::Button("创建项目")) {
-            CreateProject(m_newProjectRoot, m_newProjectName);
+            CreateProject(m_newProjectRoot, m_newProjectName, m_newProjectTemplate);
         }
     }
 
@@ -1491,6 +1581,34 @@ void EditorApp::DrawInspector() {
     }
     Scene& scene = m_context.Scenes.Current();
 
+    if (m_selection.size() > 1) {
+        ImGui::TextColored(ImVec4(0.95f, 0.62f, 0.22f, 1.0f), "多重编辑（%d 个对象）",
+                           static_cast<int>(m_selection.size()));
+        ImGui::TextDisabled("Ctrl+点击层级可增减选择");
+        ImGui::SeparatorText("批量变换");
+        ImGui::DragFloat3("统一位置偏移", m_multiOffset, 0.02f);
+        if (ImGui::Button("应用到选中对象")) {
+            PushUndo();
+            for (int index : m_selection) {
+                if (index >= 0 && index < static_cast<int>(scene.Entities.size())) {
+                    Entity& selectedEntity = scene.Entities[static_cast<size_t>(index)];
+                    selectedEntity.Position.x += m_multiOffset[0];
+                    selectedEntity.Position.y += m_multiOffset[1];
+                    selectedEntity.Position.z += m_multiOffset[2];
+                }
+            }
+            m_multiOffset[0] = m_multiOffset[1] = m_multiOffset[2] = 0.0f;
+            m_sceneDirty = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("清空多选")) {
+            m_selection.clear();
+            if (m_selected >= 0) m_selection.push_back(m_selected);
+        }
+        ImGui::End();
+        return;
+    }
+
     if (m_selected >= 0 && m_selected < static_cast<int>(scene.Entities.size())) {
         Entity& entity = scene.Entities[m_selected];
 
@@ -1577,6 +1695,8 @@ void EditorApp::DrawInspector() {
             }
             ImGui::TreePop();
         }
+        if (ImGui::CollapsingHeader("高级：物理 / 场景切换 / 动画 / 摄像机",
+                                    ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::SeparatorText("物理");
         if (ImGui::Checkbox("物理效果（动态）", &entity.Physics)) m_sceneDirty = true;
         if (ImGui::Checkbox("使用重力", &entity.UseGravity)) m_sceneDirty = true;
@@ -1813,7 +1933,7 @@ void EditorApp::DrawInspector() {
         m_sceneDirty = true;
     }
     if (ImGui::Button("重置编辑器视角")) ResetEditorCamera();
-
+    }
     ImGui::End();
 }
 
@@ -1897,6 +2017,14 @@ void EditorApp::DrawViewport() {
         ImGui::Image((ImTextureID)(intptr_t)m_viewportTexture,
                      ImVec2(static_cast<float>(m_viewportWidth), static_cast<float>(m_viewportHeight)));
         const bool hovered = ImGui::IsItemHovered();
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HX_ASSET")) {
+                if (payload->DataSize == static_cast<int>(sizeof(int))) {
+                    AddAssetToScene(*static_cast<const int*>(payload->Data));
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
 
         m_editorCamera.Aspect = static_cast<float>(m_viewportWidth) / static_cast<float>(m_viewportHeight);
         Scene& viewportScene = m_context.Scenes.Current();
@@ -2282,7 +2410,9 @@ void EditorApp::DrawConsole() {
     ImGui::TextDisabled("%d 条日志", static_cast<int>(lines.size()));
     ImGui::Separator();
     ImGui::BeginChild("##console", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
+    int logIndex = 0;
     for (const LogLine& line : lines) {
+        ++logIndex;
         if (line.level == LogLevel::Trace && !m_consoleShowTrace) continue;
         if (line.level == LogLevel::Info && !m_consoleShowInfo) continue;
         if (line.level == LogLevel::Warn && !m_consoleShowWarn) continue;
@@ -2291,7 +2421,24 @@ void EditorApp::DrawConsole() {
         ImVec4 color(0.82f, 0.84f, 0.88f, 1.0f);
         if (line.level == LogLevel::Warn) color = ImVec4(0.95f, 0.70f, 0.25f, 1.0f);
         if (line.level == LogLevel::Error) color = ImVec4(0.95f, 0.35f, 0.32f, 1.0f);
-        ImGui::TextColored(color, "[%s] [%s] %s", line.time.c_str(), Log::LevelName(line.level), line.text.c_str());
+        ImGui::PushID(logIndex);
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
+        char text[1024] = {};
+        std::snprintf(text, sizeof(text), "[%s] [%s] %s", line.time.c_str(), Log::LevelName(line.level),
+                      line.text.c_str());
+        if (ImGui::Selectable(text, false, ImGuiSelectableFlags_AllowDoubleClick) &&
+            ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            for (int i = 0; i < static_cast<int>(m_assets.Entries().size()); ++i) {
+                const AssetEntry& candidate = m_assets.Entries()[i];
+                if (!candidate.Name.empty() && line.text.find(candidate.Name) != std::string::npos) {
+                    m_selectedAsset = i;
+                    ImGui::SetWindowFocus("资源");
+                    break;
+                }
+            }
+        }
+        ImGui::PopStyleColor();
+        ImGui::PopID();
     }
     if (m_consoleAutoScroll && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f) ImGui::SetScrollHereY(1.0f);
     ImGui::EndChild();
@@ -2376,6 +2523,8 @@ void EditorApp::AddCube() {
     Vec3 position = m_editorCamera.LookTarget() + m_editorCamera.Forward() * 3.0f;
     position.y = std::max(position.y, 0.5f);
     m_selected = scene.AddCube("方块", position);
+    m_selection.clear();
+    m_selection.push_back(m_selected);
     m_sceneDirty = true;
     HX_LOG_INFO("已在场景“%s”中添加方块。", scene.Name.c_str());
 }
@@ -2605,6 +2754,7 @@ void EditorApp::Redo() {
 
 void EditorApp::DeleteSelected() {
     PushUndo();
+    m_selection.clear();
     Scene& scene = m_context.Scenes.Current();
     if (m_selected < 0 || m_selected >= static_cast<int>(scene.Entities.size())) return;
     scene.Remove(m_selected);
@@ -2652,7 +2802,7 @@ bool EditorApp::LoadProject(const std::string& projectFile) {
     return true;
 }
 
-void EditorApp::CreateProject(const std::string& root, const std::string& name) {
+void EditorApp::CreateProject(const std::string& root, const std::string& name, int templateIndex) {
     if (root.empty()) {
         m_projectMessage = "请选择项目根目录";
         return;
@@ -2664,6 +2814,33 @@ void EditorApp::CreateProject(const std::string& root, const std::string& name) 
     }
     if (!LoadProject(project.File)) return;
     m_context.Scenes.CreateGameDefault();
+    Scene& scene = m_context.Scenes.Current();
+    if (templateIndex == 1) {
+        scene.Name = "2D 平台跳跃";
+        scene.Set2DMode(true);
+        const int ground = scene.AddCube("地面", {0.0f, -1.5f, 0.0f});
+        scene.Entities[ground].Scale = {8.0f, 0.25f, 1.0f};
+        scene.Entities[ground].Color = {0.25f, 0.55f, 0.35f, 1.0f};
+        scene.Entities[ground].Collision = true;
+        const int player = scene.AddCube("玩家", {0.0f, 0.0f, 0.0f});
+        scene.Entities[player].Color = {0.25f, 0.65f, 0.95f, 1.0f};
+        scene.Entities[player].Physics = true;
+        m_selected = player;
+    } else if (templateIndex == 2) {
+        scene.Name = "MMD 展示";
+        const int model = scene.AddCube("MMD 角色占位", {0.0f, 1.0f, 0.0f});
+        scene.Entities[model].Scale = {0.6f, 1.8f, 0.6f};
+        scene.Entities[model].Color = {0.95f, 0.72f, 0.78f, 1.0f};
+        scene.Entities[model].AutoRotate = true;
+        scene.LightDirection = {-0.3f, -1.0f, -0.6f};
+        scene.Ambient = 0.35f;
+        m_selected = model;
+    } else {
+        scene.Name = "3D 空白场景";
+        m_selected = scene.Entities.empty() ? -1 : 0;
+    }
+    m_selection.clear();
+    if (m_selected >= 0) m_selection.push_back(m_selected);
     m_context.Scenes.SetProjectRoot(m_project.Root);
     m_scenePath = m_project.SceneFile();
     SaveScenes();
@@ -2796,6 +2973,7 @@ void EditorApp::SwitchScene(int index) {
     PushUndo();
     if (!m_context.Scenes.SwitchTo(index)) return;
     m_selected = -1;
+    m_selection.clear();
     ResetEditorCamera();
 }
 

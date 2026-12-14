@@ -90,7 +90,7 @@ private:
     void SetMouseCapture(bool capture);
     void UpdateMouseCapture();
     bool LoadProject(const std::string& projectFile);
-    void CreateProject(const std::string& root, const std::string& name);
+    void CreateProject(const std::string& root, const std::string& name, int templateIndex = 0);
     void ImportAsset(int type);
     void ImportAssetFromPath(int type, const std::string& source, bool showDialog,
                              const ModelImportOptions& modelOptions = {});
@@ -154,7 +154,13 @@ private:
     std::string m_buildMessage;
     char m_newProjectRoot[512] = {};
     char m_newProjectName[128] = {};
+    int m_newProjectTemplate = 0;
     int m_selectedAsset = -1;
+    int m_renameAsset = -1;
+    char m_assetSearch[128] = {};
+    char m_assetRename[192] = {};
+    std::vector<int> m_selection;
+    float m_multiOffset[3] = {};
     int m_selectedCutscene = -1;
     int m_selectedAnimation = -1;
     float m_animationTime = 0.0f;

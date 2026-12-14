@@ -1,9 +1,6 @@
 # Build outputs
 Build/
-Dist/
-out/
 *.log
-*.wixpdb
 
 # Visual Studio
 .vs/
@@ -18,21 +15,11 @@ out/
 Platform/Android/.gradle/
 Platform/Android/app/build/
 Platform/Android/app/.cxx/
-Platform/Android/build/
 Platform/Android/local.properties
-Platform/Android/app/src/main/assets/
-Platform/Android/app/src/main/jniLibs/
+Platform/Android/build/
 
-# Dependency payloads that are installed separately
-Tools/ffmpeg/
-Tools/AndroidTemplate/
-
-# Runtime caches and packages
-Cache/
-Assets/Cache/
-*.obb
-*.msi
-*.apk
+# Vendored dependency metadata
+Source/ThirdParty/imgui/.git/
 
 # Screenshots / local artifacts
 *.bmp
@@ -40,7 +27,12 @@ Assets/Cache/
 !Docs/Images/*.png
 !Installer/Assets/*.png
 
-# Python
-__pycache__/
-*.pyc
-!Platform/Android/app/src/main/res/**/*.png
+# Additional build/intermediate artifacts
+AssimpAndroid/
+.gradle/
+*.o
+*.obj
+*.bin
+*.apk
+*.msi
+Cache/
