@@ -56,6 +56,7 @@ private:
     void DrawProjectSettings();
     void DrawProjectPicker();
     void DrawShaderEditor();
+    void DrawToonPanel();
     void LoadShaderEditorFromScene();
     void CompileShaderFromEditor();
     void SaveShaderSource();
@@ -128,6 +129,8 @@ private:
     bool m_showTouchSettings = false;
     bool m_showProjectSettings = false;
     bool m_showShaderEditor = false;
+    bool m_showToonPanel = false;
+    bool m_assetGridView = false;
     bool m_showTerrainDialog = false;
     int m_newTerrainResolution = 64;
     float m_newTerrainWidth = 40.0f;

@@ -549,6 +549,7 @@ void EditorApp::DrawMenuBar() {
         if (ImGui::MenuItem("过场动画编辑器")) m_showCutsceneEditor = true;
         if (ImGui::MenuItem("属性动画编辑器")) m_showAnimationEditor = true;
         if (ImGui::MenuItem("GLSL 着色器编辑器")) m_showShaderEditor = true;
+        if (ImGui::MenuItem("Toon / MMD 面板")) m_showToonPanel = true;
         ImGui::EndMenu();
     }
 
@@ -1495,6 +1496,71 @@ void EditorApp::DrawShaderEditor() {
     if (!m_shaderMessage.empty() && !m_shaderCompileFailed) {
         ImGui::TextColored(ImVec4(0.45f, 0.92f, 0.55f, 1.0f), "%s", m_shaderMessage.c_str());
     }
+    ImGui::End();
+}
+
+void EditorApp::DrawToonPanel() {
+    if (!m_showToonPanel) return;
+    ImGui::SetNextWindowSize(ImVec2(520.0f, 520.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Toon / MMD", &m_showToonPanel)) {
+        ImGui::End();
+        return;
+    }
+    Scene& scene = m_context.Scenes.Current();
+    if (m_selected < 0 || m_selected >= static_cast<int>(scene.Entities.size())) {
+        ImGui::TextDisabled("请先在层级中选中一个模型/方块");
+        ImGui::End();
+        return;
+    }
+    Entity& entity = scene.Entities[static_cast<size_t>(m_selected)];
+    ImGui::Text("对象：%s", entity.Name.c_str());
+    ImGui::SeparatorText("Toon Shading");
+    if (ImGui::Checkbox("启用 Toon", &entity.Toon)) m_sceneDirty = true;
+    if (ImGui::SliderFloat("明暗交界阈值", &entity.ToonThreshold, 0.0f, 1.0f)) m_sceneDirty = true;
+    if (ImGui::SliderFloat("金属度", &entity.Metallic, 0.0f, 1.0f)) m_sceneDirty = true;
+    if (ImGui::SliderFloat("粗糙度", &entity.Roughness, 0.0f, 1.0f)) m_sceneDirty = true;
+    if (ImGui::ColorEdit4("基础色", &entity.Color.x)) m_sceneDirty = true;
+    if (ImGui::Button("应用二次元预设")) {
+        PushUndo();
+        entity.Toon = true;
+        entity.ToonThreshold = 0.55f;
+        entity.Metallic = 0.0f;
+        entity.Roughness = 0.75f;
+        entity.Color = {0.98f, 0.78f, 0.84f, 1.0f};
+        m_sceneDirty = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("应用硬边预设")) {
+        PushUndo();
+        entity.Toon = true;
+        entity.ToonThreshold = 0.42f;
+        entity.Metallic = 0.05f;
+        entity.Roughness = 0.35f;
+        m_sceneDirty = true;
+    }
+    ImGui::SeparatorText("MMD 展示");
+    if (ImGui::Button("导入 PMX / FBX 模型")) ImportAsset(1);
+    ImGui::SameLine();
+    if (ImGui::Button("聚焦选中对象")) {
+        m_focusStartEye = m_editorCamera.Position();
+        m_focusStartTarget = m_editorCamera.LookTarget();
+        m_focusEndTarget = entity.Position;
+        m_focusEndEye = entity.Position + Normalize(m_focusStartEye - m_focusStartTarget) * 6.0f;
+        m_focusTime = 0.0f;
+        m_focusAnimating = true;
+    }
+    if (ImGui::Button("添加 MMD 轮廓点光")) {
+        PushUndo();
+        PointLight light;
+        light.Position = entity.Position + Vec3{1.8f, 2.4f, 1.5f};
+        light.Color = {1.0f, 0.74f, 0.82f};
+        light.Intensity = 2.0f;
+        light.Radius = 8.0f;
+        scene.PointLights.push_back(light);
+        m_sceneDirty = true;
+    }
+    ImGui::TextDisabled("PMX 目前按静态模型导入；骨骼/VMD 需要后续 PMX 运行时。");
+    ImGui::TextDisabled("Toon 参数已接入材质 Push Constants，点光与方向光会共同参与。");
     ImGui::End();
 }
 
@@ -4084,6 +4150,7 @@ void EditorApp::Frame() {
     DrawProjectSettings();
     DrawProjectPicker();
     DrawShaderEditor();
+    DrawToonPanel();
     DrawTerrainDialog();
     DrawToolchainModal();
     DrawBuildDialog();
