@@ -3254,7 +3254,24 @@ void EditorApp::ImportAssetFromPath(int type, const std::string& source, bool sh
 
     ImportResult result;
     if (type == 0) result = AssetImporter::ImportImage(m_project, m_assets, source, m_toolchain);
-    else if (type == 1) result = AssetImporter::ImportModel(m_project, m_assets, source, m_toolchain, modelOptions);
+    else if (type == 1) {
+        Project projectCopy = m_project;
+        AssetDatabase assetsCopy = m_assets;
+        Toolchain toolchainCopy = m_toolchain;
+        const ModelImportOptions optionsCopy = modelOptions;
+        auto future = std::async(std::launch::async,
+                                 [projectCopy, assetsCopy, toolchainCopy, source, optionsCopy]() mutable {
+                                     return AssetImporter::ImportModel(projectCopy, assetsCopy, source,
+                                                                       toolchainCopy, optionsCopy);
+                                 });
+        if (future.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+            m_pendingImports.push_back(std::move(future));
+            m_assetMessage = "模型导入超时（10 秒），后台继续处理，编辑器未被阻塞";
+            HX_LOG_MODULE_WARN("Assimp", "%s", m_assetMessage.c_str());
+            return;
+        }
+        result = future.get();
+    }
     else if (type == 3) result = AssetImporter::Import2DAnimation(m_project, m_assets, source, m_toolchain);
     else result = AssetImporter::ImportVideo(m_project, m_assets, source, m_toolchain);
     m_assetMessage = result.Message;

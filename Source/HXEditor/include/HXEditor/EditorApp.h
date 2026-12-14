@@ -5,6 +5,7 @@
 #include "HXCore/Project.h"
 #include "HXCore/Toolchain.h"
 #include "HXEditor/SkeletalImporter.h"
+#include "HXEditor/AssetImporter.h"
 #include "HXRHI/Buffer.h"
 #include "HXRHI/OffscreenTarget.h"
 #include "HXRender/PostProcess.h"
@@ -16,6 +17,7 @@
 #include <array>
 #include <memory>
 #include <unordered_map>
+#include <future>
 
 struct ImFont;
 
@@ -172,6 +174,7 @@ private:
     int m_renameAsset = -1;
     bool m_assetGridView = false;
     std::unordered_map<std::string, std::unique_ptr<AssetThumbnail>> m_assetThumbnails;
+    std::vector<std::future<ImportResult>> m_pendingImports;
     char m_assetSearch[128] = {};
     char m_assetRename[192] = {};
     std::vector<int> m_selection;
