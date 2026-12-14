@@ -29,6 +29,7 @@
 - [5. 编辑器使用](#5-编辑器使用)
 - [5.1 骨骼动画编辑器](Docs/SkeletalAnimationEditor.md)
 - [5.2 完整使用说明书](Docs/USER_MANUAL.md)
+- [5.3 学习手册](Docs/LEARNING_MANUAL.md)
 - [6. 2D / 3D 与动画](#6-2d--3d-与动画)
 - [7. 资源导入](#7-资源导入)
 - [8. Android 编译](#8-android-编译)
@@ -358,6 +359,7 @@ HXEditor.exe --skeletal-import D:\character.pmx
 
 - [骨骼动画编辑器手册](Docs/SkeletalAnimationEditor.md)
 - [HXEngine 完整使用说明书](Docs/USER_MANUAL.md)
+- [HXEngine 学习手册：从启动到修改渲染管线](Docs/LEARNING_MANUAL.md)
 
 ---
 

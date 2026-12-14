@@ -690,6 +690,10 @@ void EditorApp::DrawMenuBar() {
             m_showHelp = true;
             m_helpManualTab = true;
         }
+        if (ImGui::MenuItem("学习手册")) {
+            m_showHelp = true;
+            m_helpLearningTab = true;
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("依赖安装向导（浏览器）")) OpenDependencyInstaller();
         if (ImGui::MenuItem("关于 HXEngine")) m_showAbout = true;
@@ -3641,6 +3645,23 @@ void EditorApp::DrawHelpWindow() {
             ImGui::SeparatorText("导入");
             ImGui::TextWrapped("工具栏“导入 FBX / MMD / glTF”支持 .fbx、.pmx、.pmd、.gltf、.glb、.dae；"
                               "MMD 的贴图/材质是否完整取决于 Assimp 与资源相对路径。");
+            ImGui::EndTabItem();
+        }
+        const ImGuiTabItemFlags learningFlags = m_helpLearningTab ? ImGuiTabItemFlags_SetSelected : 0;
+        m_helpLearningTab = false;
+        if (ImGui::BeginTabItem("学习手册", nullptr, learningFlags)) {
+            ImGui::SeparatorText("学习路线");
+            ImGui::TextWrapped("Docs/LEARNING_MANUAL.md：从构建、一帧流程、Vulkan RHI、场景/渲染、"
+                              "Jolt 物理、骨骼编辑器到扩展练习的 30 天学习路线。");
+            ImGui::BulletText("先读：HXCore → HXRHI → HXRender → HXRuntime → HXEditor。");
+            ImGui::BulletText("先做：构建 HXEditor，运行 HelloCube，再改一个着色器/字段并截图验证。");
+            ImGui::SeparatorText("模块地图");
+            ImGui::TextWrapped("HXCore=平台/日志/数学，HXRHI=Vulkan 壳，HXRender=场景/前向渲染，"
+                              "HXRuntime=运行时/Jolt，HXEditor=ImGui 编辑器与资源导入。");
+            ImGui::SeparatorText("配套文档");
+            ImGui::BulletText("Docs/USER_MANUAL.md：完整功能与操作。");
+            ImGui::BulletText("Docs/SkeletalAnimationEditor.md：骨骼编辑器与三角面建模专题。");
+            ImGui::BulletText("Docs/Architecture.md：架构速览（部分章节较旧，以源码和本手册为准）。");
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

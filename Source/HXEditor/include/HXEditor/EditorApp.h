@@ -218,6 +218,7 @@ private:
     bool m_showAbout = false;
     bool m_showHelp = false;
     bool m_helpManualTab = false;
+    bool m_helpLearningTab = false;
     bool m_showPackaging = false;
     bool m_packagingSuccess = false;
     bool m_packagingRunning = false;

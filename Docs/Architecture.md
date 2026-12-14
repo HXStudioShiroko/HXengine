@@ -1,5 +1,8 @@
 # HXEngine 1.0.0 — 架构说明
 
+> 本文是早期架构速览；部分数字（如 Push Constants 大小、材质/CSM/Jolt/骨骼编辑器）已随版本演进。  
+> 系统学习与当前实现请优先阅读：[学习手册](LEARNING_MANUAL.md) 与 [完整使用说明书](USER_MANUAL.md)。
+
 ## 1. 设计目标
 
 - **纯 Vulkan**：没有 OpenGL/OpenGL ES/D3D 后端，也没有 GLES 回退。
