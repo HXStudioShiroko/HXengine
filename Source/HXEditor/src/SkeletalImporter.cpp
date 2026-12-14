@@ -217,7 +217,7 @@ bool BakeAssimpModel(const std::string& source, const std::string& destination, 
         CloseAssimp(module);
         return false;
     }
-    HX_LOG_INFO("Assimp 场景：mesh=%u 材质=%u 动画=%u 骨骼=%u", scene->mNumMeshes, scene->mNumMaterials,
+    HX_LOG_MODULE_INFO("Assimp", "Assimp 场景：mesh=%u 材质=%u 动画=%u 骨骼=%u", scene->mNumMeshes, scene->mNumMaterials,
                 scene->mNumAnimations, scene->mNumSkeletons);
     // Static meshes need Assimp's full node/pre-transform pass. For skinned
     // animated meshes that post-process would destroy the bone data, so only

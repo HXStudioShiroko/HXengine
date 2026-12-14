@@ -139,6 +139,15 @@ void Log::Write(LogLevel level, const char* format, ...) {
     }
 }
 
+void Log::WriteModule(LogLevel level, const char* module, const char* format, ...) {
+    char buffer[4096] = {};
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    Write(level, "[%s] %s", module ? module : "Core", buffer);
+}
+
 std::vector<LogLine> Log::Snapshot() {
     std::lock_guard<std::mutex> lock(g_mutex);
     return {g_lines.begin(), g_lines.end()};

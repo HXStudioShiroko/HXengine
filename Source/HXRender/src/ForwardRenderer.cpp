@@ -106,10 +106,10 @@ bool ForwardRenderer::Init(VulkanContext& context, VkRenderPass sceneRenderPass,
         return false;
     }
     if (!CreateShadowResources(context)) {
-        HX_LOG_WARN("方向光阴影资源创建失败，继续使用无阴影渲染");
+        HX_LOG_MODULE_WARN("Shadow", "方向光阴影资源创建失败，继续使用无阴影渲染");
     }
 
-    HX_LOG_INFO("前向渲染器已就绪：网格/纹理/OBJ + 网格线管线，%u 帧并行", framesInFlight);
+    HX_LOG_MODULE_INFO("Renderer", "前向渲染器已就绪：网格/纹理/OBJ + 网格线管线，%u 帧并行", framesInFlight);
     return true;
 }
 
