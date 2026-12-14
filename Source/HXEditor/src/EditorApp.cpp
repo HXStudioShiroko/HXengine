@@ -746,13 +746,12 @@ void EditorApp::DrawHierarchy() {
 
     for (int i = 0; i < static_cast<int>(scene.Entities.size()); ++i) {
         ImGui::PushID(i);
-        const Entity& entity = scene.Entities[i];
+        Entity& entity = scene.Entities[i];
         if (m_hierarchySearch[0] != 0 && entity.Name.find(m_hierarchySearch) == std::string::npos) {
             ImGui::PopID();
             continue;
         }
-        bool visible = entity.Visible;
-        if (ImGui::Checkbox("##visible", &visible)) {
+        bool visible = entity.Visible;        if (ImGui::Checkbox("##visible", &visible)) {
             scene.Entities[i].Visible = visible;
             m_sceneDirty = true;
         }
@@ -783,6 +782,39 @@ void EditorApp::DrawHierarchy() {
                 m_selected = i;
             }
             m_shaderEditorInitialized = false;
+        }
+        if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+            ImGui::SetDragDropPayload("HX_ENTITY", &i, sizeof(i));
+            ImGui::Text("拖到另一个对象上建立父子关系：%s", entity.Name.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HX_ENTITY")) {
+                if (payload->DataSize == static_cast<int>(sizeof(int))) {
+                    const int childIndex = *static_cast<const int*>(payload->Data);
+                    if (childIndex != i && childIndex >= 0 &&
+                        childIndex < static_cast<int>(scene.Entities.size())) {
+                        Entity& child = scene.Entities[static_cast<size_t>(childIndex)];
+                        const Vec3 childWorld = child.CachedWorld.TransformPoint(Vec3{});
+                        const Vec3 parentWorld = entity.CachedWorld.TransformPoint(Vec3{});
+                        child.Parent = i;
+                        child.Position = childWorld - parentWorld;
+                        scene.UpdateWorldTransforms();
+                        m_sceneDirty = true;
+                    }
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
+        if (ImGui::BeginPopupContextItem("##entity_context")) {
+            if (entity.Parent >= 0 && ImGui::MenuItem("解除父子关系")) {
+                const Vec3 world = entity.CachedWorld.TransformPoint(Vec3{});
+                entity.Parent = -1;
+                entity.Position = world;
+                scene.UpdateWorldTransforms();
+                m_sceneDirty = true;
+            }
+            ImGui::EndPopup();
         }
         ImGui::PopID();
     }
@@ -3957,6 +3989,8 @@ void EditorApp::Frame() {
 
     if (m_playing) {
         m_context.Scenes.Current().Update(static_cast<float>(m_frameTimeMs / 1000.0));
+    } else {
+        m_context.Scenes.Current().UpdateWorldTransforms();
     }
 
     ImGui::Render();

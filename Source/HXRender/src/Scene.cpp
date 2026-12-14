@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace hx {
 
@@ -84,7 +85,30 @@ void Scene::Set2DMode(bool enabled) {
     }
 }
 
+void Scene::UpdateWorldTransforms() {
+    if (Entities.empty()) return;
+    std::vector<int> state(Entities.size(), 0);
+    std::function<Mat4(int)> resolve = [&](int index) -> Mat4 {
+        if (index < 0 || index >= static_cast<int>(Entities.size())) return Mat4::Identity();
+        if (state[static_cast<size_t>(index)] == 2) return Entities[static_cast<size_t>(index)].CachedWorld;
+        if (state[static_cast<size_t>(index)] == 1) return Mat4::Identity();
+        state[static_cast<size_t>(index)] = 1;
+        Entity& entity = Entities[static_cast<size_t>(index)];
+        const Mat4 local = entity.ModelMatrix();
+        if (entity.Parent >= 0 && entity.Parent < static_cast<int>(Entities.size()) &&
+            entity.Parent != index) {
+            entity.CachedWorld = resolve(entity.Parent) * local;
+        } else {
+            entity.CachedWorld = local;
+        }
+        state[static_cast<size_t>(index)] = 2;
+        return entity.CachedWorld;
+    };
+    for (int i = 0; i < static_cast<int>(Entities.size()); ++i) resolve(i);
+}
+
 void Scene::Update(float deltaSeconds) {
+    UpdateWorldTransforms();
     ViewCamera.Orthographic = Is2D;
     for (Entity& entity : Entities) {
         if (entity.SkeletalPlaying) entity.SkeletalTime += deltaSeconds * entity.SkeletalSpeed;

@@ -12,7 +12,7 @@ namespace hx {
 namespace {
 
 constexpr uint32_t kSceneMagic = 0x4858534E; // "HXSN"
-constexpr uint32_t kSceneVersion = 15;
+constexpr uint32_t kSceneVersion = 16;
 constexpr uint32_t kMaxScenes = 128;
 constexpr uint32_t kMaxEntities = 10000;
 constexpr uint32_t kMaxCutscenes = 256;
@@ -330,7 +330,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     uint32_t version = 0;
     uint32_t sceneCount = 0;
     int32_t activeIndex = 0;
-    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 15)) {
+    if (!reader.Read(magic) || !reader.Read(version) || magic != kSceneMagic || (version < 2 || version > 16)) {
         HX_LOG_ERROR("场景文件格式不匹配：%s", path.c_str());
         return false;
     }
@@ -544,6 +544,9 @@ bool SceneManager::LoadFromFile(const std::string& path) {
                 if (!reader.Read(toon)) return false;
                 entity.Toon = toon != 0;
             }
+            if (version >= 16) {
+                if (!reader.Read(entity.Parent)) return false;
+            }
             scene.Entities.push_back(std::move(entity));
         }
         loaded.push_back(std::move(scene));
@@ -552,6 +555,7 @@ bool SceneManager::LoadFromFile(const std::string& path) {
     }
 
     Scenes = std::move(loaded);
+    for (Scene& scene : Scenes) scene.UpdateWorldTransforms();
     ActiveIndex = std::clamp(activeIndex, 0, static_cast<int>(Scenes.size()) - 1);
     OnSwitched();
     HX_LOG_INFO("已加载场景文件：%s（%u 个场景）", path.c_str(), static_cast<unsigned>(Scenes.size()));
@@ -664,6 +668,7 @@ bool SceneManager::SaveToFile(const std::string& path) const {
             WriteValue(data, entity.Roughness);
             WriteValue(data, entity.ToonThreshold);
             WriteValue(data, static_cast<int32_t>(entity.Toon ? 1 : 0));
+            WriteValue(data, entity.Parent);
         }
     }
 

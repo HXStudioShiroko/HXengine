@@ -140,7 +140,10 @@ struct Entity {
     bool IsTrigger() const { return TargetScene >= 0; }
     bool Visible = true;
     bool InputEnabled = true;
+    int Parent = -1;
+    Mat4 CachedWorld = Mat4::Identity();
     Mat4 ModelMatrix() const { return Mat4::FromTRS(Position, RotationDegrees, Scale); }
+    Mat4 WorldMatrix() const { return CachedWorld; }
 };
 
 class Scene {
@@ -192,6 +195,7 @@ public:
     void CreateCameraOnly(const std::string& name, bool controlled);
     void Set2DMode(bool enabled);
     void Update(float deltaSeconds);
+    void UpdateWorldTransforms();
 
     int AddCube(const std::string& name);
     int AddCube(const std::string& name, const Vec3& position);

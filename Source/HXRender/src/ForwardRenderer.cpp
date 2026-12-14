@@ -913,7 +913,7 @@ void ForwardRenderer::RenderShadowMap(VkCommandBuffer commandBuffer, const Scene
         struct ShadowPush {
             Mat4 LightSpace;
             Mat4 Model;
-        } push{m_lightSpace, entity.ModelMatrix()};
+        } push{m_lightSpace, entity.WorldMatrix()};
         VkBuffer vertexBuffer = mesh->VertexBuffer();
         vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
         vkCmdPushConstants(commandBuffer, m_shadowPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
@@ -1040,7 +1040,7 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
                 VkDescriptorSet textureSet = GetTextureSet(texture);
                 vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1, 1,
                                         &textureSet, 0, nullptr);
-                PushConstants push{entity.ModelMatrix(), entity.Color,
+                PushConstants push{entity.WorldMatrix(), entity.Color,
                                    Vec4{entity.Metallic, entity.Roughness, entity.ToonThreshold,
                                         entity.Toon ? 1.0f : 0.0f}};
                 vkCmdPushConstants(commandBuffer, m_pipelineLayout,
@@ -1127,7 +1127,7 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1, 1, &textureSet, 0,
                                 nullptr);
 
-        Mat4 model = entity.ModelMatrix();
+        Mat4 model = entity.WorldMatrix();
         if (scene.Is2D) model = Mat4::Translation(Vec3{0.0f, 0.0f, static_cast<float>(entity.Layer) * 0.01f}) * model;
         PushConstants push{model, entity.Color,
                            Vec4{entity.Metallic, entity.Roughness, entity.ToonThreshold,
