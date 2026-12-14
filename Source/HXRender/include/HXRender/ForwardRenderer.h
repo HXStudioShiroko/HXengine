@@ -37,7 +37,7 @@ public:
     void SetViewMode(int mode) { m_viewMode = mode; }
     void ClearAssetCaches();
     void UpdateFrame(VulkanContext& context, uint32_t frameIndex, const Camera& camera, const Scene& scene);
-    void RenderShadowMap(VkCommandBuffer commandBuffer, const Scene& scene);
+    void RenderShadowMap(VkCommandBuffer commandBuffer, const Scene& scene, uint32_t frameIndex);
     void RenderScene(VkCommandBuffer commandBuffer, const Scene& scene, VkExtent2D viewport, uint32_t frameIndex);
     bool HitTestSpine(const Scene& scene, const Entity& entity, float mouseX, float mouseY, float imageX,
                       float imageY, float imageWidth, float imageHeight) const;
@@ -98,7 +98,9 @@ private:
     VkDescriptorSetLayout m_shadowSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool m_shadowDescriptorPool = VK_NULL_HANDLE;
     VkDescriptorSet m_shadowSet = VK_NULL_HANDLE;
-    Mat4 m_lightSpace = Mat4::Identity();    VkPipeline m_gridPipeline = VK_NULL_HANDLE;
+    Mat4 m_lightSpace = Mat4::Identity();
+    VkCommandPool m_shadowPools[3]{};
+    VkCommandBuffer m_shadowCommands[3][3]{};    VkPipeline m_gridPipeline = VK_NULL_HANDLE;
     std::array<Buffer, 3> m_frameBuffers;
     std::vector<VkDescriptorSet> m_descriptorSets;
     Mesh m_cube;

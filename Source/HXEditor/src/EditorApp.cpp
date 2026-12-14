@@ -2900,7 +2900,7 @@ void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
     m_context.Renderer.SetViewMode(m_viewMode);
     const Vec4 clearColor{0.055f, 0.062f, 0.078f, 1.0f};
     m_context.Renderer.UpdateFrame(m_context.Device, m_context.Device.FrameIndex(), m_editorCamera, scene);
-    m_context.Renderer.RenderShadowMap(commandBuffer, scene);
+    m_context.Renderer.RenderShadowMap(commandBuffer, scene, m_context.Device.FrameIndex());
     BeginSceneRenderPass(commandBuffer, m_viewport.RenderPass(), m_viewport.Framebuffer(), extent, clearColor);
     m_context.Renderer.RenderScene(commandBuffer, scene, extent, m_context.Device.FrameIndex());
     vkCmdEndRenderPass(commandBuffer);
@@ -2925,7 +2925,7 @@ void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
                                 static_cast<float>(sideTarget.Extent().height);
             scene.ViewCamera = sideCamera;
             m_context.Renderer.UpdateFrame(m_context.Device, m_context.Device.FrameIndex(), sideCamera, scene);
-            m_context.Renderer.RenderShadowMap(commandBuffer, scene);
+            m_context.Renderer.RenderShadowMap(commandBuffer, scene, m_context.Device.FrameIndex());
             BeginSceneRenderPass(commandBuffer, sideTarget.RenderPass(), sideTarget.Framebuffer(),
                                  sideTarget.Extent(), clearColor);
             m_context.Renderer.RenderScene(commandBuffer, scene, sideTarget.Extent(),

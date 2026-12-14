@@ -171,7 +171,7 @@ void EngineContext::RenderFrame(VkCommandBuffer commandBuffer, uint32_t imageInd
 
     const Vec4 clearColor{0.055f, 0.062f, 0.078f, 1.0f};
     Renderer.UpdateFrame(Device, Device.FrameIndex(), scene.ViewCamera, scene);
-    Renderer.RenderShadowMap(commandBuffer, scene);
+    Renderer.RenderShadowMap(commandBuffer, scene, Device.FrameIndex());
     BeginSceneRenderPass(commandBuffer, Swapchain.SceneRenderPass(), Swapchain.SceneFramebuffer(imageIndex), extent,
                          clearColor);
 
