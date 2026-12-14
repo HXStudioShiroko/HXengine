@@ -338,6 +338,33 @@ bool EditorApp::Init(Window* window, const EngineConfig& config) {
     }
     m_focusAnimating = false;
     m_focusTime = 0.0f;
+    if (m_config.SkeletalEditorOnStart) m_skeletalEditor.Open();
+    if (m_config.SkeletalMeshEditorOnStart) m_skeletalEditor.OpenMeshEditor();
+    if (m_config.SkeletalAdvancedOnStart) m_skeletalEditor.OpenAdvancedPage();
+    if (!m_config.SkeletalImportPath.empty()) {
+        std::string skeletalError;
+        if (!m_skeletalEditor.LoadBinaryModel(m_config.SkeletalImportPath, skeletalError)) {
+            HX_LOG_MODULE_WARN("Skeleton", "启动导入失败：%s", skeletalError.c_str());
+        }
+    }
+    if (!m_config.SkeletalLoadPath.empty()) {
+        std::string skeletalError;
+        if (!m_skeletalEditor.LoadEditDocument(m_config.SkeletalLoadPath, skeletalError)) {
+            HX_LOG_MODULE_WARN("Skeleton", "启动加载失败：%s", skeletalError.c_str());
+        }
+    }
+    if (!m_config.SkeletalSavePath.empty()) {
+        std::string skeletalError;
+        if (!m_skeletalEditor.SaveEditDocument(m_config.SkeletalSavePath, skeletalError)) {
+            HX_LOG_MODULE_WARN("Skeleton", "启动保存失败：%s", skeletalError.c_str());
+        }
+    }
+    if (!m_config.SkeletalExportPath.empty()) {
+        std::string skeletalError;
+        if (!m_skeletalEditor.ExportRuntimeSkeletal(m_config.SkeletalExportPath, skeletalError, 30.0f)) {
+            HX_LOG_MODULE_WARN("Skeleton", "启动导出失败：%s", skeletalError.c_str());
+        }
+    }
     m_captureFrame = m_config.MaxFrames > 0 ? m_config.MaxFrames - 1 : -1;
     m_timer.Reset();
     if (!m_context.Scenes.Current().Entities.empty()) m_selected = 0;
@@ -557,6 +584,7 @@ void EditorApp::DrawMenuBar() {
         }
         if (ImGui::MenuItem("过场动画编辑器")) m_showCutsceneEditor = true;
         if (ImGui::MenuItem("属性动画编辑器")) m_showAnimationEditor = true;
+        if (ImGui::MenuItem("骨骼动画编辑器")) m_skeletalEditor.Open();
         if (ImGui::MenuItem("GLSL 着色器编辑器")) m_showShaderEditor = true;
         if (ImGui::MenuItem("Toon / MMD 面板")) m_showToonPanel = true;
         if (ImGui::MenuItem("重新加载插件")) {
@@ -3595,6 +3623,25 @@ void EditorApp::DrawHelpWindow() {
             DrawCopyrightBlock();
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem("骨骼动画编辑器")) {
+            ImGui::SeparatorText("入口");
+            ImGui::TextWrapped("项目 → 骨骼动画编辑器。简单页只做移动 / 旋转 / 拉伸关键帧；"
+                              "高级页编辑骨骼层级、绑定与权重；三角面 / 建模按钮打开底层网格编辑。");
+            ImGui::SeparatorText("简单页");
+            ImGui::BulletText("选中骨骼，在右侧修改移动、旋转、拉伸，点击“记录关键帧 (K)”。");
+            ImGui::BulletText("时间轴可播放、暂停、拖拽、改时长和循环；关键帧列表可跳转/删除。");
+            ImGui::SeparatorText("高级页");
+            ImGui::BulletText("新增/删除骨骼、改名、改父骨骼；父子循环会被拒绝。");
+            ImGui::BulletText("选择三角面后，选目标骨骼和权重，点击“把选中三角面绑定到骨骼”。");
+            ImGui::SeparatorText("三角面 / 建模");
+            ImGui::BulletText("左键点选三角面；拖拽顶点坐标直接改形；拆分为 3 个三角面、删除面、翻转法线。");
+            ImGui::TextWrapped("完整图文手册：Docs/SkeletalAnimationEditor.md；"
+                              "总体手册：Docs/USER_MANUAL.md。");
+            ImGui::SeparatorText("导入");
+            ImGui::TextWrapped("工具栏“导入 FBX / MMD / glTF”支持 .fbx、.pmx、.pmd、.gltf、.glb、.dae；"
+                              "MMD 的贴图/材质是否完整取决于 Assimp 与资源相对路径。");
+            ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
     }
     ImGui::End();
@@ -4298,6 +4345,7 @@ void EditorApp::Frame() {
     DrawProjectPicker();
     DrawShaderEditor();
     DrawToonPanel();
+    m_skeletalEditor.Draw();
     DrawTerrainDialog();
     DrawToolchainModal();
     DrawBuildDialog();
@@ -4390,6 +4438,7 @@ void EditorApp::Shutdown() {
 
     m_screenshotBuffer.Destroy(m_context.Device);
     m_plugins.UnloadAll();
+    m_skeletalEditor.Close();
     m_postProcess.Shutdown();
     m_postTarget.Shutdown();
     for (OffscreenTarget& target : m_sideTargets) target.Shutdown();

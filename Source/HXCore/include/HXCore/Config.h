@@ -45,6 +45,13 @@ struct EngineConfig {
     bool EditorMode = false;
     bool DemoMode = false;
     bool HelpOnStart = false;
+    bool SkeletalEditorOnStart = false;
+    bool SkeletalMeshEditorOnStart = false;
+    bool SkeletalAdvancedOnStart = false;
+    std::string SkeletalImportPath;
+    std::string SkeletalSavePath;
+    std::string SkeletalLoadPath;
+    std::string SkeletalExportPath;
     bool PackageTestOnStart = false;
     bool PackageReleaseOnStart = false;
     int StartScene = 0;

@@ -14,6 +14,10 @@
 
 ![地形 Heightmap](Docs/Images/terrain.png)
 
+![骨骼动画编辑器](Docs/Images/skeletal-editor-simple.png)
+
+![三角面直接建模](Docs/Images/skeletal-mesh-editor.png)
+
 ---
 
 ## 目录
@@ -23,6 +27,8 @@
 - [3. Windows 编译](#3-windows-编译)
 - [4. 运行](#4-运行)
 - [5. 编辑器使用](#5-编辑器使用)
+- [5.1 骨骼动画编辑器](Docs/SkeletalAnimationEditor.md)
+- [5.2 完整使用说明书](Docs/USER_MANUAL.md)
 - [6. 2D / 3D 与动画](#6-2d--3d-与动画)
 - [7. 资源导入](#7-资源导入)
 - [8. Android 编译](#8-android-编译)
@@ -59,6 +65,7 @@
 - 资源面板：图片、模型、视频、2D 动画、GIF。
 - 过场动画编辑器：摄像机关键帧、视频、淡入淡出、开场播放。
 - 属性动画编辑器：位置/旋转/缩放关键帧、挂载目标、点击/进入/顺序触发、等待/打断。
+- **骨骼动画编辑器**：简单页移动/旋转/拉伸关键帧；高级页骨骼增删/父子/改名/绑定/权重；独立的三角面选择与直接建模窗口；支持 FBX / MMD(PMX/PMD) / glTF / GLB / DAE 导入。
 - 统一 **项目设置**：Android 包名、应用名、1920×1920 图标、触控、工具链、打包输出目录。
 - 常驻控制台：时间戳、等级、过滤、自动滚动、复制全部；打包输出持久化。
 
@@ -76,6 +83,7 @@
 - 图片：PNG/JPG/JPEG/BMP/GIF/WebP/TGA；编辑器用 ffmpeg 转 BMP。
 - 视频：MP4/MOV/AVI/MKV/WebM；ffmpeg 转 H.264 并抽帧。
 - 模型：OBJ 直接导入；FBX/glTF/GLB/DAE/PMX/PMD 通过 Assimp 在导入期烘焙为 `.hxskel`，运行时不依赖 Assimp。
+- OBJ 同时生成 `.hxmesh` 二进制缓存；骨骼编辑器文档使用 `.hxskeledit`。
 - Android arm64 编辑器内置 Assimp 共享库；PMX 另有 Java 静态转换器。
 - Spine 4.2：内置 spine-cpp 4.2，运行时真实播放骨骼动画。
 - 资源包：`main1.obb`…`main*.obb`，每包默认 1GB，7z 低压缩；Windows 运行时启动时解压到 `Cache`。
@@ -328,6 +336,28 @@ powershell -ExecutionPolicy Bypass -File Tools/BuildWindows.ps1
 - 导入 2D 动画（Spine/MOC3）
 
 选中资源后可“加入当前场景”。
+
+### 5.5 骨骼动画编辑器
+
+菜单 **项目 → 骨骼动画编辑器**，或命令行：
+
+```powershell
+HXEditor.exe --skeletal-editor
+HXEditor.exe --skeletal-mesh
+HXEditor.exe --skeletal-advanced
+HXEditor.exe --skeletal-import D:\character.pmx
+```
+
+- **简单动画**：移动 / 旋转 / 拉伸，时间轴关键帧，播放/循环。
+- **高级 / 骨骼绑定**：增删骨骼、改名、改父级、绑定三角面、权重。
+- **三角面 / 直接建模**：选择三角面、拖顶点、拆分为 3 个面、删除、翻转法线。
+- **导入**：FBX / PMX / PMD / glTF / GLB / DAE / OBJ，依赖 `Tools/assimp/Assimp64.dll`。
+- **保存**：`.hxskeledit`（可继续编辑）；运行时 `.hxskel` 是烘焙逐帧格式。
+
+完整图文手册：
+
+- [骨骼动画编辑器手册](Docs/SkeletalAnimationEditor.md)
+- [HXEngine 完整使用说明书](Docs/USER_MANUAL.md)
 
 ---
 

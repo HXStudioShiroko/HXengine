@@ -298,6 +298,7 @@ if(WIN32 AND HX_BUILD_EDITOR)
         Source/HXEditor/src/EditorApp.cpp
         Source/HXEditor/src/AssetImporter.cpp
         Source/HXEditor/src/SkeletalImporter.cpp
+        Source/HXEditor/src/SkeletalEditor.cpp
         Source/HXEditor/src/TextureExtractor.cpp
         Source/ThirdParty/ImGuiColorTextEdit/TextEditor.cpp
         "${CMAKE_BINARY_DIR}/generated/HXEngine.rc")

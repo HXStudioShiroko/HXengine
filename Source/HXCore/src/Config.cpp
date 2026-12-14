@@ -202,7 +202,20 @@ void EngineConfig::ApplyCommandLine(int argc, char** argv) {
             DemoMode = true;
         } else if (key == "--help") {
             HelpOnStart = true;
-        } else if (key == "--package-test") {
+        } else if (key == "--skeletal-editor") {
+            SkeletalEditorOnStart = true;
+        } else if (key == "--skeletal-mesh") {
+            SkeletalMeshEditorOnStart = true;
+        } else if (key == "--skeletal-advanced") {
+            SkeletalAdvancedOnStart = true;
+        } else if (key == "--skeletal-import") {
+            SkeletalImportPath = takeValue();
+        } else if (key == "--skeletal-save") {
+            SkeletalSavePath = takeValue();
+        } else if (key == "--skeletal-load") {
+            SkeletalLoadPath = takeValue();
+        } else if (key == "--skeletal-export") {
+            SkeletalExportPath = takeValue();        } else if (key == "--package-test") {
             PackageTestOnStart = true;
         } else if (key == "--package-release") {
             PackageReleaseOnStart = true;

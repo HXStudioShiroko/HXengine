@@ -5,6 +5,7 @@
 #include "HXCore/Project.h"
 #include "HXCore/Toolchain.h"
 #include "HXEditor/SkeletalImporter.h"
+#include "HXEditor/SkeletalEditor.h"
 #include "HXEditor/AssetImporter.h"
 #include "HXRHI/Buffer.h"
 #include "HXRHI/OffscreenTarget.h"
@@ -127,6 +128,7 @@ private:
                              const std::string& transcriptPath = {});
 
     PluginHost m_plugins;
+    SkeletalEditor m_skeletalEditor;
     EngineContext m_context;
     Window* m_window = nullptr;
     EngineConfig m_config;
