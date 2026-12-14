@@ -34,6 +34,7 @@ public:
     void Shutdown();
 
     void SetAssetRoot(const std::string& root) { m_assetRoot = root; }
+    void SetViewMode(int mode) { m_viewMode = mode; }
     void ClearAssetCaches();
     void UpdateFrame(VulkanContext& context, uint32_t frameIndex, const Camera& camera, const Scene& scene);
     void RenderScene(VkCommandBuffer commandBuffer, const Scene& scene, VkExtent2D viewport, uint32_t frameIndex);
@@ -73,6 +74,8 @@ private:
     VkDescriptorPool m_texturePool = VK_NULL_HANDLE;
     VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
     VkPipeline m_meshPipeline = VK_NULL_HANDLE;
+    VkPipeline m_unlitPipeline = VK_NULL_HANDLE;
+    int m_viewMode = 0;
     VkPipeline m_gridPipeline = VK_NULL_HANDLE;
     std::array<Buffer, 3> m_frameBuffers;
     std::vector<VkDescriptorSet> m_descriptorSets;

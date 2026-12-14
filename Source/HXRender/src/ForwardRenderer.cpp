@@ -50,6 +50,9 @@ bool ForwardRenderer::Init(VulkanContext& context, VkRenderPass sceneRenderPass,
     m_meshPipeline = BuildPipeline(context, shaders::kMeshVert, shaders::kMeshVertSize, shaders::kMeshFrag,
                                    shaders::kMeshFragSize, false);
     if (!m_meshPipeline) return false;
+    m_unlitPipeline = BuildPipeline(context, shaders::kMeshVert, shaders::kMeshVertSize,
+                                    shaders::kMeshUnlitFrag, shaders::kMeshUnlitFragSize, false);
+    if (!m_unlitPipeline) return false;
 
     m_gridPipeline = BuildPipeline(context, shaders::kGridVert, shaders::kGridVertSize, shaders::kGridFrag,
                                    shaders::kGridFragSize, true);
@@ -598,7 +601,9 @@ void ForwardRenderer::RenderScene(VkCommandBuffer commandBuffer, const Scene& sc
 
     m_lastDrawCalls = 0;
     const VkDeviceSize offset = 0;
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, GetCustomPipeline(scene));
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      (m_viewMode == 1 && scene.CustomShaderSpv.empty()) ? m_unlitPipeline
+                                                                          : GetCustomPipeline(scene));
 
     std::vector<const Entity*> drawOrder;
     drawOrder.reserve(scene.Entities.size());
@@ -756,6 +761,7 @@ void ForwardRenderer::Shutdown() {
     m_descriptorSets.clear();
 
     if (m_meshPipeline) vkDestroyPipeline(context.Device, m_meshPipeline, nullptr);
+    if (m_unlitPipeline) vkDestroyPipeline(context.Device, m_unlitPipeline, nullptr);
     if (m_gridPipeline) vkDestroyPipeline(context.Device, m_gridPipeline, nullptr);
     if (m_pipelineLayout) vkDestroyPipelineLayout(context.Device, m_pipelineLayout, nullptr);
     if (m_descriptorPool) vkDestroyDescriptorPool(context.Device, m_descriptorPool, nullptr);
@@ -764,6 +770,7 @@ void ForwardRenderer::Shutdown() {
     if (m_textureSetLayout) vkDestroyDescriptorSetLayout(context.Device, m_textureSetLayout, nullptr);
 
     m_meshPipeline = VK_NULL_HANDLE;
+    m_unlitPipeline = VK_NULL_HANDLE;
     m_gridPipeline = VK_NULL_HANDLE;
     m_pipelineLayout = VK_NULL_HANDLE;
     m_descriptorPool = VK_NULL_HANDLE;

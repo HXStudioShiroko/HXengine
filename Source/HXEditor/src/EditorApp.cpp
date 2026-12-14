@@ -298,6 +298,7 @@ bool EditorApp::Init(Window* window, const EngineConfig& config) {
 
     if (!InitImGui()) return false;
     if (std::getenv("HX_SHADER_IDE")) m_showShaderEditor = true;
+    if (const char* viewMode = std::getenv("HX_VIEW_MODE")) m_viewMode = std::atoi(viewMode);
 
     m_context.Device.WaitIdle();
     if (!m_viewport.Init(m_context.Device, 1280, 720, m_context.Swapchain.ColorFormat(),
@@ -1989,6 +1990,9 @@ void EditorApp::DrawViewport() {
         if (i < 2) ImGui::SameLine();
     }
     ImGui::SameLine();
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::Combo("##viewportmode", &m_viewMode, "着色 Shaded\0纯色 Unlit\0");
+    ImGui::SameLine();
     if (ImGui::Button("重置编辑器视角")) ResetEditorCamera();
     ImGui::SameLine();
     if (m_mouseCaptured) ImGui::PushStyleColor(ImGuiCol_Button, activeColor);
@@ -2504,6 +2508,7 @@ void EditorApp::RenderSceneToViewport(VkCommandBuffer commandBuffer) {
     m_editorCamera.Aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
     Scene& scene = m_context.Scenes.Current();
     scene.ViewCamera = m_editorCamera;
+    m_context.Renderer.SetViewMode(m_viewMode);
     const Vec4 clearColor{0.055f, 0.062f, 0.078f, 1.0f};
     BeginSceneRenderPass(commandBuffer, m_viewport.RenderPass(), m_viewport.Framebuffer(), extent, clearColor);
     m_context.Renderer.UpdateFrame(m_context.Device, m_context.Device.FrameIndex(), m_editorCamera, scene);

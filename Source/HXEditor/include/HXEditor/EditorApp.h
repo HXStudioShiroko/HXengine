@@ -205,6 +205,7 @@ private:
     bool m_cursorHidden = false;
 
     int m_selected = -1;
+    int m_viewMode = 0;
     int m_frames = 0;
     int m_captureFrame = -1;
     std::vector<UndoSnapshot> m_undoStack;
